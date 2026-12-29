@@ -12,7 +12,7 @@ const IDS = MAPS.map((m) => m.id);
 export default function App() {
   const stage = useRef(null), game = useRef(null);
   const [state, setState] = useState(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState(null);
   const [mapId, setMapId] = useState(IDS[0]);
   const [humans, setHumans] = useState(1);
   const [format, setFormat] = useState('single');
@@ -24,13 +24,13 @@ export default function App() {
 
   useEffect(() => {
     try {
-      const g = new Game(stage.current, setState, IDS[0]);
+      const g = new Game(stage.current, setState, IDS[0], (e) => { console.error(e); setError('Impossible de charger ce circuit. Rechargez la page.'); });
       game.current = g;
       if (import.meta.env.DEV) window.__game = g;
       return () => g.dispose();
     } catch (e) {
       console.error(e);
-      setError(true);
+      setError('Impossible de démarrer la 3D. Vérifiez que WebGL est activé dans votre navigateur.');
     }
   }, []);
 
@@ -52,17 +52,18 @@ export default function App() {
   };
   const counted = results && scored.current === results;
   const number = champ ? champ.history.length + (counted ? 0 : 1) : 0;
-  const playing = state && state.phase !== 'menu';
+  const playing = state && !['menu', 'boot'].includes(state.phase);
   const loadingRace = champ && state?.loading;
 
   return (
     <main className="app">
       <div className="stage" ref={stage} />
-      {error && <p className="error">Impossible de démarrer la 3D. Vérifiez que WebGL est activé dans votre navigateur.</p>}
+      {error && <p className="error">{error}</p>}
+      {state?.phase === 'boot' && !error && <p className="error">Chargement du circuit…</p>}
       {playing && !loadingRace && <Hud s={state} race={champ ? `Course ${number}/${Champ.RACES}` : null} />}
       {playing && state.humans === 1 && state.phase !== 'finished' && !state.paused && <Touch game={g} />}
       {state?.phase === 'menu' && !champ && (
-        <Menu mapId={mapId} humans={humans} format={format} calendar={calendar} saved={saved} loading={state.loading} quality={state.quality}
+        <Menu mapId={mapId} humans={humans} format={format} calendar={calendar} saved={saved} loading={state.loading} quality={state.quality} garage={state.garage} level={state.level} onLevel={(l) => g.setLevel(l)} onCar={(i, id) => g.setCar(i, id)}
           onQuality={(q) => g.setQuality(q)} onHumans={setHumans} onFormat={setFormat} onCalendar={setCalendar}
           onDraw={() => setCalendar(Champ.drawCalendar(IDS))} onMap={(id) => { setMapId(id); g.selectMap(id); }}
           onStart={() => g.start(humans)} onChampionship={() => begin(Champ.createChampionship(humans, calendar))} onResume={() => begin(saved)} />

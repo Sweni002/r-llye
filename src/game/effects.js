@@ -171,3 +171,85 @@ export function createRain(count = 2600) {
   m.frustumCulled = false; m.renderOrder = 6;
   return m;
 }
+
+// Particules fixes dans l'air, étirées par la vitesse de la caméra : elles filent autour de la voiture.
+export function createStreaks(color, count = 700) {
+  const g = new THREE.BufferGeometry(), p = new Float32Array(count * 6), end = new Float32Array(count * 2);
+  for (let i = 0; i < count; i++) {
+    const v = [Math.random(), Math.random(), Math.random()];
+    p.set([...v, ...v], i * 6); end[i * 2 + 1] = 1;
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('end', new THREE.BufferAttribute(end, 1));
+  const m = new THREE.LineSegments(g, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uVel: { value: new THREE.Vector3() }, uAmount: { value: 0 }, uColor: { value: new THREE.Color(color) } },
+    vertexShader: `attribute float end; uniform vec3 uVel; uniform float uAmount; varying float vA;
+      void main(){ vec3 box = vec3(36.,9.,36.); vec3 w = position*box;
+      w = mod(w-cameraPosition+vec3(0.,2.,0.), box)-box*.5+cameraPosition+vec3(0.,2.,0.); w += end*uVel*.028;
+      vec4 mv = viewMatrix*vec4(w,1.); gl_Position = projectionMatrix*mv;
+      vA = uAmount*(.35+.65*position.x)*smoothstep(1.2,4.,-mv.z)*(1.-smoothstep(11.,18.,-mv.z))*(1.-end*.8); }`,
+    fragmentShader: 'uniform vec3 uColor; varying float vA; void main(){ gl_FragColor = vec4(uColor, vA); }',
+  }));
+  m.frustumCulled = false; m.renderOrder = 6;
+  return m;
+}
+
+// Épaves : éclats de carrosserie, de verre ou de bois, et gerbes d'étincelles.
+export class Wreckage {
+  constructor(maxShards = 160, maxSparks = 220) {
+    this.shards = Array.from({ length: maxShards }, () => ({ life: 0 })); this.sparks = Array.from({ length: maxSparks }, () => ({ life: 0 }));
+    this.ns = 0; this.nk = 0; this.o = new THREE.Object3D(); this.c = new THREE.Color();
+    this.mesh = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1).scale(1, 0.16, 0.7), new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.25, side: THREE.DoubleSide }), maxShards);
+    this.mesh.castShadow = true; this.mesh.frustumCulled = false;
+    for (let i = 0; i < maxShards; i++) this.mesh.setColorAt(i, this.c.set('#fff'));
+    const g = new THREE.BufferGeometry();
+    this.pos = new THREE.BufferAttribute(new Float32Array(maxSparks * 6), 3); this.col = new THREE.BufferAttribute(new Float32Array(maxSparks * 6), 3);
+    g.setAttribute('position', this.pos); g.setAttribute('color', this.col);
+    // Couleur au-delà de 1 : les étincelles déclenchent le halo lumineux.
+    this.lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+    this.lines.frustumCulled = false; this.lines.renderOrder = 7;
+  }
+
+  burst(x, y, z, vx, vz, nx, nz, count, colors, size = 0.07) {
+    const r = Math.random;
+    for (let i = 0; i < count; i++) {
+      const p = this.shards[this.ns], k = this.ns; this.ns = (this.ns + 1) % this.shards.length;
+      Object.assign(p, { life: 4 + r() * 3, x, y: y + r() * 0.5, z, vx: vx * (0.2 + r() * 0.5) + nx * r() * 4 + (r() - 0.5) * 4, vy: 1.5 + r() * 4.5, vz: vz * (0.2 + r() * 0.5) + nz * r() * 4 + (r() - 0.5) * 4, s: size * (0.3 + r() * r() * 1.6), a: r() * 6, b: r() * 6, w: 8 + r() * 14, floor: y - 0.5 });
+      this.mesh.setColorAt(k, this.c.set(colors[Math.floor(r() * colors.length)]));
+    }
+    this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  spark(x, y, z, vx, vz, nx, nz, count) {
+    const r = Math.random;
+    for (let i = 0; i < count; i++) {
+      const p = this.sparks[this.nk]; this.nk = (this.nk + 1) % this.sparks.length;
+      Object.assign(p, { life: 1, dur: 0.25 + r() * 0.5, x, y: y + (r() - 0.5) * 0.2, z, vx: vx * (0.3 + r() * 0.6) + nx * (1 + r() * 4) + (r() - 0.5) * 5, vy: r() * 4.5, vz: vz * (0.3 + r() * 0.6) + nz * (1 + r() * 4) + (r() - 0.5) * 5, floor: y - 0.55 });
+    }
+  }
+
+  clear() { for (const p of [...this.shards, ...this.sparks]) p.life = 0; }
+
+  update(dt) {
+    const { o } = this;
+    this.shards.forEach((p, i) => {
+      if (p.life > 0) {
+        p.life -= dt; p.vy -= 9.8 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.a += p.w * dt;
+        if (p.y < p.floor + 0.01 && p.vy < 0) { p.y = p.floor + 0.01; p.vy *= -0.3; p.vx *= 0.55; p.vz *= 0.55; p.w *= 0.4; }
+        o.position.set(p.x, p.y, p.z); o.rotation.set(p.a, p.b, p.a * 0.6); o.scale.setScalar(p.s * Math.min(1, p.life));
+      } else { o.position.set(0, -99, 0); o.scale.setScalar(0); }
+      o.updateMatrix(); this.mesh.setMatrixAt(i, o.matrix);
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.sparks.forEach((p, i) => {
+      if (p.life > 0) {
+        p.life -= dt / p.dur; p.vy -= 9.8 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (p.y < p.floor) { p.y = p.floor; p.vy *= -0.45; }
+      }
+      const e = Math.max(0, p.life ?? 0), t = 0.022;
+      this.pos.setXYZ(i * 2, p.x ?? 0, e ? p.y : -99, p.z ?? 0); this.pos.setXYZ(i * 2 + 1, (p.x ?? 0) - (p.vx ?? 0) * t, e ? p.y - p.vy * t : -99, (p.z ?? 0) - (p.vz ?? 0) * t);
+      this.col.setXYZ(i * 2, 9 * e, 4.6 * e * e, 1.4 * e * e); this.col.setXYZ(i * 2 + 1, 2.5 * e, 0.8 * e, 0.1 * e);
+    });
+    this.pos.needsUpdate = this.col.needsUpdate = true;
+  }
+}

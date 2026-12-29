@@ -1,0 +1,202 @@
+{
+ "asphalt_04": [
+  0.2443,
+  0.2283,
+  0.2157
+ ],
+ "bark_brown_02": [
+  0.128,
+  0.1041,
+  0.0609
+ ],
+ "coast_sand_01": [
+  0.2312,
+  0.1758,
+  0.1092
+ ],
+ "forest_leaves_03": [
+  0.0691,
+  0.0436,
+  0.0157
+ ],
+ "gravel_road": [
+  0.1954,
+  0.0977,
+  0.0474
+ ],
+ "leafy_grass": [
+  0.3252,
+  0.2396,
+  0.1049
+ ],
+ "red_dirt_mud_01": [
+  0.2282,
+  0.0972,
+  0.0382
+ ],
+ "red_sand": [
+  0.2215,
+  0.1002,
+  0.0575
+ ],
+ "rock_face_03": [
+  0.2361,
+  0.1463,
+  0.0817
+ ],
+ "rock_ground_02": [
+  0.1925,
+  0.1657,
+  0.1192
+ ],
+ "sandy_gravel_02": [
+  0.3307,
+  0.1762,
+  0.0845
+ ],
+ "snow_02": [
+  0.3865,
+  0.386,
+  0.3962
+ ],
+ "snow_field_aerial": [
+  0.2629,
+  0.2632,
+  0.3228
+ ],
+ "sparse_grass": [
+  0.0794,
+  0.0457,
+  0.0054
+ ],
+ "belfast_sunset_puresky": {
+  "sun": [
+   0.6045,
+   2.1
+  ],
+  "peak": 27,
+  "scale": 0.422,
+  "horizon": [
+   0.4835,
+   0.4462,
+   0.4532
+  ]
+ },
+ "industrial_sunset_puresky": {
+  "sun": [
+   0.6011,
+   4.2
+  ],
+  "peak": 546,
+  "scale": 0.4869,
+  "horizon": [
+   0.421,
+   0.4547,
+   0.5011
+  ]
+ },
+ "kloofendal_43d_clear_puresky": {
+  "sun": [
+   0.6001,
+   43.1
+  ],
+  "peak": 281645,
+  "scale": 1.0662,
+  "horizon": [
+   0.541,
+   0.6261,
+   0.7466
+  ]
+ },
+ "kloofendal_48d_partly_cloudy_puresky": {
+  "sun": [
+   0.5947,
+   48
+  ],
+  "peak": 163351,
+  "scale": 0.9454,
+  "horizon": [
+   0.4196,
+   0.4586,
+   0.5611
+  ]
+ },
+ "kloofendal_misty_morning_puresky": {
+  "sun": [
+   0.6177,
+   44.5
+  ],
+  "peak": 1,
+  "scale": 0.363,
+  "horizon": [
+   0.3082,
+   0.3067,
+   0.3218
+  ]
+ },
+ "kloofendal_overcast_puresky": {
+  "sun": [
+   0.5815,
+   23.2
+  ],
+  "peak": 5,
+  "scale": 0.361,
+  "horizon": [
+   0.2638,
+   0.2829,
+   0.3196
+  ]
+ },
+ "mpumalanga_veld_puresky": {
+  "sun": [
+   0.6001,
+   8.6
+  ],
+  "peak": 701815,
+  "scale": 1.8091,
+  "horizon": [
+   0.7983,
+   0.9554,
+   0.9969
+  ]
+ },
+ "qwantani_late_afternoon_puresky": {
+  "sun": [
+   0.6001,
+   19.2
+  ],
+  "peak": 321227,
+  "scale": 0.9796,
+  "horizon": [
+   0.6273,
+   0.6655,
+   0.6923
+  ]
+ },
+ "qwantani_morning_puresky": {
+  "sun": [
+   0.6001,
+   20.2
+  ],
+  "peak": 374644,
+  "scale": 1.106,
+  "horizon": [
+   0.654,
+   0.6906,
+   0.7216
+  ]
+ },
+ "qwantani_night_puresky": {
+  "sun": [
+   0.7827,
+   84.2
+  ],
+  "peak": 350,
+  "scale": 0.6774,
+  "horizon": [
+   0.5114,
+   0.515,
+   0.4912
+  ]
+ }
+}

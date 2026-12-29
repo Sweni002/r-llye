@@ -7,6 +7,13 @@ export const AI = {
   feed: 0.09, // part de braquage donnée d'avance par la courbure du virage
   drift: 0.27, // poids de la trajectoire réelle (par rapport au nez de la voiture)
 };
+// Niveaux : part de l'adhérence et du freinage exploitée, puissance, usage de la NOS, défense de position.
+export const LEVELS = {
+  facile: { name: 'Facile', lateral: 0.6, braking: 0.7, power: 0.72, nitro: 0, defend: false },
+  normal: { name: 'Normal', lateral: 0.8, braking: 0.85, power: 0.88, nitro: 0.4, defend: false },
+  difficile: { name: 'Difficile', lateral: 1, braking: 1, power: 1, nitro: 0.8, defend: true },
+  expert: { name: 'Expert', lateral: 1.22, braking: 1.1, power: 1, nitro: 1, defend: true },
+};
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -37,6 +44,7 @@ export function racingLine(track) {
 }
 
 export function think(race, c) {
+  const level = c.player ? LEVELS.difficile : LEVELS[race.level];
   const { track } = race, { n, step, halfWidth, line } = track, grip = race.grip;
   const v = Math.max(c.speed, 1), room = halfWidth - 1.1;
 
@@ -68,16 +76,23 @@ export function think(race, c) {
       }
     } else if (Math.abs(gap) <= 4.6 && Math.abs(side) < 2.5) {
       want = clamp(c.lat - Math.sign(side || 1) * 0.9, -room, room) - base;
-    } else if (o.player && !c.player && gap < -4.6 && gap > -16 && closing < 2.5 && Math.abs(track.curvature[c.idx]) < 0.012 && !want) {
+    } else if (level.defend && o.player && !c.player && gap < -4.6 && gap > -16 && closing < 2.5 && Math.abs(track.curvature[c.idx]) < 0.012 && !want) {
       // Ligne droite : ferme en partie la porte au joueur qui revient.
       want = clamp((o.lat - base) * 0.6, -2.4, 2.4);
     }
+  }
+  // Bouteille de NOS proche de la trajectoire : petit détour si le réservoir est entamé.
+  if (!want && level.nitro > 0.5 && !c.player && c.nitro < 0.55) for (const b of race.bottles) {
+    const ahead = (b.i - c.idx + n) % n;
+    if (b.wait > 0 || ahead < 4 || ahead > 32) continue;
+    const lat = track.lateral(b.x, b.z, b.i), off = lat - line.offset[b.i];
+    if (Math.abs(off) < 3.6 && Math.abs(track.curvature[b.i]) < 0.02) want = off;
   }
   c.dodge = (c.dodge ?? 0) + (want - (c.dodge ?? 0)) * race.dt * (want ? 3.2 : 1.3);
 
   // Vitesse maximale compatible avec chacun des virages à venir.
   let vmax = 90;
-  const lateral = AI.lateral * grip ** 0.75 * c.skill, braking = AI.braking * Math.min(1, grip + 0.1);
+  const lateral = (grip < 0.8 ? Math.min(1.03, level.lateral) : level.lateral) * AI.lateral * grip ** 0.75 * c.skill, braking = level.braking * AI.braking * Math.min(1, grip + 0.1);
   const reach = Math.min(70, Math.ceil((v * v) / (2 * braking) / step) + 8);
   for (let k = 0; k < reach; k += 2) {
     const i = (c.idx + k) % n, tight = Math.abs(line.curvature[i]) + Math.abs(c.dodge) * 0.0012;
@@ -99,7 +114,10 @@ export function think(race, c) {
     return { throttle: 0, brake: 1, steer: -Math.sign(diff || 1), hand: false };
   }
   const dv = vmax - c.vf;
+  // NOS : gardée pour les lignes droites, sans circulation juste devant.
+  const straight = dv > 9 && c.slip < 0.12 && Math.abs(c.steer) < 0.35 && limit > 200;
+  const nitro = level.nitro > 0 && straight && (c.boosting ? c.nitro > 0.02 : c.nitro > 1.15 - level.nitro);
   // En forte glisse, on dose l'accélérateur au lieu d'insister.
   const slide = clamp(1.5 - c.slip * 1.6, 0.35, 1);
-  return { throttle: clamp(dv * 0.7, 0, 1) * slide, brake: clamp(-dv * 0.35 - 0.15, 0, 1), steer, hand: false };
+  return { throttle: clamp(dv * 0.7, 0, 1) * slide * level.power, nitro, brake: clamp(-dv * 0.35 - 0.15, 0, 1), steer, hand: false };
 }

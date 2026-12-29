@@ -2,20 +2,23 @@ import { think } from './ai.js';
 
 export const LAPS = 3;
 export const CONE_GOAL = 20;
+// NOS : réservoir de 1, vidé en 1/USE secondes ; rechargé par les bouteilles posées sur la piste et par la dérive.
+export const NITRO = { use: 0.42, push: 13, bottle: 0.5, drift: 0.006, respawn: 14 };
 const GEARS = [0, 11, 19, 28, 37, 46, 66];
-const NO_INPUT = { throttle: 0, brake: 0, steer: 0, hand: false };
+const NO_INPUT = { throttle: 0, brake: 0, steer: 0, hand: false, nitro: false };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // Simulation pure (aucun rendu) : voitures, IA, collisions, cônes, classement.
 export class Race {
   // humans : nombre de voitures pilotées par des joueurs (les premières de la liste).
-  constructor(track, humans = 1) {
+  constructor(track, humans = 1, level = 'difficile') {
+    this.level = level;
     this.track = track;
     this.humans = humans;
     this.grip = track.map.grip;
     this.treeGrid = new Map();
-    for (const t of track.trees) {
+    for (const t of [...track.trees, ...track.structures.filter((s) => !s.open).map((s) => ({ ...s, d: 0 }))]) {
       if (t.d > 45) continue;
       const k = `${Math.floor(t.x / 10)},${Math.floor(t.z / 10)}`;
       if (!this.treeGrid.has(k)) this.treeGrid.set(k, []);
@@ -39,12 +42,14 @@ export class Race {
       return {
         ...g, player, x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0,
         yaw: 0, steer: 0, idx, lap: -1, lat: 0, vf: 0, vl: 0, speed: 0, slip: 0, gear: 1, rpm: 0,
-        braking: false, offroad: false, finish: null, stuck: 0, hit: 0,
+        braking: false, offroad: false, finish: null, stuck: 0, hit: 0, spin: 0, damage: 0, pull: 0, impacts: [], nitro: 0.6, boosting: false, picked: 0,
         cones: 0, topSpeed: 0, drift: 0, driftTotal: 0, driftHold: 0,
       };
     });
     this.players = this.cars.slice(0, this.humans);
     this.cones = this.track.cones.map((c) => ({ ...c, y: 0, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0, spin: 0, hit: false, lap: 0 }));
+    this.bottles = this.track.bottles.map((b) => ({ ...b, wait: 0 }));
+    this.repair = { ...this.track.repair, wait: 0 };
     this.time = 0;
     this.running = false;
   }
@@ -63,7 +68,7 @@ export class Race {
 
   // Classement complet : les voitures encore en piste terminent leur course dans une copie de la simulation.
   finalResults() {
-    const copy = Object.assign(Object.create(Race.prototype), this, { cars: this.cars.map((c) => ({ ...c })), cones: this.cones.map((k) => ({ ...k })) });
+    const copy = Object.assign(Object.create(Race.prototype), this, { cars: this.cars.map((c) => ({ ...c, impacts: [] })), cones: this.cones.map((k) => ({ ...k })), bottles: this.bottles.map((b) => ({ ...b })), repair: { ...this.repair } });
     copy.players = copy.cars.slice(0, this.humans);
     const end = this.time + 150;
     while (copy.time < end && copy.cars.some((c) => c.finish === null)) copy.update(1 / 60, [], true);
@@ -86,6 +91,7 @@ export class Race {
     });
     this.collideCars();
     this.updateCones(dt);
+    this.updateBottles(dt);
     this.score(dt);
   }
 
@@ -96,19 +102,27 @@ export class Race {
     c.steer += (inp.steer - c.steer) * Math.min(1, dt * 7);
     let yawMax = Math.min(c.speed / 6, (25 * Math.sqrt(this.grip)) / Math.max(c.speed, 1) + 0.12);
     if (inp.hand) yawMax *= 1.45;
-    const yawTarget = c.steer * yawMax * (c.vf < -0.5 ? -1 : 1);
+    // Train avant faussé : la voiture tire d'un côté, d'autant plus qu'elle est abîmée.
+    const yawTarget = clamp(c.steer + c.pull, -1, 1) * yawMax * (c.vf < -0.5 ? -1 : 1);
     c.yaw += (yawTarget - c.yaw) * Math.min(1, dt * (inp.hand ? 5 : 8));
-    c.heading += c.yaw * dt;
+    c.heading += (c.yaw + c.spin) * dt;
+    c.spin *= Math.exp(-dt * 2.6);
     fx = Math.sin(c.heading); fz = Math.cos(c.heading);
     let vf = c.vx * fx + c.vz * fz;
     let vl = c.vx * fz - c.vz * fx;
 
-    const grip = this.grip * (inp.hand ? 1.3 : c.offroad ? 3 : 4.2);
+    // Le goudron des zones habitées accroche davantage que la terre.
+    const grip = this.grip * (this.track.paved[c.idx] && !c.offroad ? 1.15 : 1) * (1 - 0.12 * c.damage) * (inp.hand ? 1.3 : c.offroad ? 3 : 4.2);
     const lost = vl * (1 - Math.exp(-grip * dt));
     vl -= lost;
     if (vf > 0) vf += Math.abs(lost) * Math.min(1, Math.abs(vl) / (c.speed + 1)) * 0.45;
 
-    if (inp.throttle) vf += inp.throttle * 14.5 * Math.max(0, 1 - Math.max(vf, 0) / 76) * dt;
+    c.boosting = !!inp.nitro && c.nitro > 0 && vf > 2 && !inp.brake;
+    if (c.boosting) {
+      vf += NITRO.push * Math.max(0, 1 - vf / 88) * dt;
+      c.nitro = Math.max(0, c.nitro - NITRO.use * dt);
+    }
+    if (inp.throttle) vf += inp.throttle * 14.5 * (1 - 0.22 * c.damage) * Math.max(0, 1 - Math.max(vf, 0) / 76) * dt;
     if (inp.brake) {
       if (vf > 0.5) vf = Math.max(0, vf - inp.brake * 24 * Math.min(1, this.grip + 0.1) * dt);
       else vf = Math.max(-9, vf - inp.brake * 7 * dt);
@@ -152,36 +166,73 @@ export class Race {
     const limit = track.railOffset - 1 - skew * 1.2, over = Math.abs(c.lat) - limit;
     // Au-delà de 2 m on est passé derrière le rail : on ne téléporte pas.
     if (over > 0 && over < 2 && track.rail[side][c.idx]) {
-      const nx = track.tz[c.idx] * sign, nz = -track.tx[c.idx] * sign;
-      c.x -= nx * over; c.z -= nz * over;
-      const vn = c.vx * nx + c.vz * nz;
-      if (vn > 0) {
-        c.vx -= nx * vn * 1.25; c.vz -= nz * vn * 1.25;
-        c.vx *= 1 - Math.min(0.3, vn * 0.018); c.vz *= 1 - Math.min(0.3, vn * 0.018);
-        if (vn > 2) c.hit = 1;
+      const nx = -track.tz[c.idx] * sign, nz = track.tx[c.idx] * sign;
+      c.x += nx * over; c.z += nz * over;
+      const s = Math.sin(c.heading), k = Math.cos(c.heading);
+      // Coin de la caisse le plus enfoncé dans la glissière.
+      const f = nx * s + nz * k > 0 ? -2.05 : 2.05, l = nx * k - nz * s > 0 ? -0.86 : 0.86;
+      const hit = this.impact(c, nx, nz, c.x + s * f + k * l, c.z + k * f - s * l, 0.22, 0.3, 'rail');
+      if (hit > 0) {
         // Le rail redresse la voiture dans le sens de la piste.
-        const along = Math.atan2(track.tx[c.idx], track.tz[c.idx]);
-        const d = wrapAngle(along - c.heading);
-        if (Math.abs(d) < 1.3) c.heading += d * Math.min(0.25, vn * 0.03);
+        const d = wrapAngle(Math.atan2(track.tx[c.idx], track.tz[c.idx]) - c.heading);
+        if (Math.abs(d) < 1.3) c.heading += d * Math.min(0.25, hit * 0.03);
       }
     }
 
+    // Arbres, mâts et cabine : trois cercles couvrent la longueur de la voiture.
     const gx = Math.floor(c.x / 10), gz = Math.floor(c.z / 10);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       for (const t of this.treeGrid.get(`${gx + i},${gz + j}`) ?? []) {
-        const dx = c.x - t.x, dz = c.z - t.z, d = Math.hypot(dx, dz), r = 1.45;
-        if (d >= r || d < 1e-4) continue;
-        const nx = dx / d, nz = dz / d, vn = c.vx * nx + c.vz * nz;
-        c.x = t.x + nx * r; c.z = t.z + nz * r;
-        if (vn < 0) { c.vx -= nx * vn * 1.4; c.vz -= nz * vn * 1.4; if (vn < -2) c.hit = 1; }
+        const tr = t.r ?? 0.3 * t.scale;
+        if (Math.hypot(c.x - t.x, c.z - t.z) > tr + 3.2) continue;
+        for (const o of [1.3, 0, -1.3]) {
+          const ox = c.x + Math.sin(c.heading) * o, oz = c.z + Math.cos(c.heading) * o;
+          const dx = ox - t.x, dz = oz - t.z, d = Math.hypot(dx, dz), rr = tr + 0.88;
+          if (d >= rr || d < 1e-4) continue;
+          const nx = dx / d, nz = dz / d;
+          c.x += nx * (rr - d); c.z += nz * (rr - d);
+          this.impact(c, nx, nz, t.x + nx * tr, t.z + nz * tr, 0.12, 0.35, t.r ? 'steel' : 'tree');
+        }
       }
     }
     if (Math.abs(c.lat) > 38) this.respawn(c);
   }
 
+  // Choc contre un obstacle fixe. (nx, nz) : direction qui repousse la voiture ; (px, pz) : point de contact.
+  // bounce : restitution (faible, la tôle absorbe) ; friction : frottement le long de la surface.
+  impact(c, nx, nz, px, pz, bounce, friction, kind) {
+    const rx = px - c.x, rz = pz - c.z;
+    // Vitesse du point de contact, rotation comprise.
+    const w = c.yaw + c.spin, ux = c.vx + w * rz, uz = c.vz - w * rx, vn = -(ux * nx + uz * nz);
+    if (vn <= 0) return 0;
+    const lever = rz * nx - rx * nz, INERTIA = 2.4;
+    const jn = ((1 + bounce) * vn) / (1 + (lever * lever) / INERTIA);
+    const tx = -nz, tz = nx, vt = ux * tx + uz * tz, jt = clamp(-vt, -friction * jn, friction * jn);
+    c.vx += nx * jn + tx * jt; c.vz += nz * jn + tz * jt;
+    c.spin = clamp(c.spin + ((rz * (nx * jn + tx * jt) - rx * (nz * jn + tz * jt)) / INERTIA) * 0.55, -3.2, 3.2);
+    this.record(c, nx, nz, px, pz, vn, Math.abs(vt), kind);
+    return vn;
+  }
+
+  // Mémorise le choc (repère de la voiture) pour la tôle, les étincelles et le son ; accumule les dégâts.
+  record(c, nx, nz, px, pz, power, slide, kind) {
+    if (power > 2) c.hit = 1;
+    if (power < 1.2 && slide < 6) return;
+    const s = Math.sin(c.heading), k = Math.cos(c.heading), rx = px - c.x, rz = pz - c.z;
+    const e = { x: rx * k - rz * s, z: rx * s + rz * k, nx: nx * k - nz * s, nz: nx * s + nz * k, px, pz, power, slide, kind };
+    // Contact prolongé : un seul événement par image et par zone, le plus fort.
+    const same = c.impacts.find((q) => q.kind === kind && Math.hypot(q.x - e.x, q.z - e.z) < 1);
+    if (same) { if (power > same.power) Object.assign(same, e); } else if (c.impacts.length < 6) c.impacts.push(e);
+    if (power > 4) {
+      const add = Math.min(0.3, ((power - 4) / 24) ** 1.35 * 0.55);
+      c.damage = Math.min(1, c.damage + add);
+      if (e.z > 0.6) c.pull = clamp(c.pull + Math.sign(e.x || 1) * add * 0.16, -0.09, 0.09);
+    }
+  }
+
   respawn(c) {
     const p = this.track.at(c.idx, clamp(this.track.line.offset[c.idx], -2, 2));
-    Object.assign(c, { x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, vf: 0, vl: 0, yaw: 0, stuck: 0, lat: 0 });
+    Object.assign(c, { x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, vf: 0, vl: 0, yaw: 0, spin: 0, stuck: 0, lat: 0 });
   }
 
   collideCars() {
@@ -199,11 +250,30 @@ export class Race {
         a.x -= nx * push; a.z -= nz * push; b.x += nx * push; b.z += nz * push;
         const rel = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
         if (rel < 0) {
-          const imp = rel * 0.6;
+          const imp = rel * 0.6, px = a.x + Math.sin(a.heading) * oa + nx * 0.95, pz = a.z + Math.cos(a.heading) * oa + nz * 0.95;
           a.vx += nx * imp; a.vz += nz * imp; b.vx -= nx * imp; b.vz -= nz * imp;
-          if (rel < -2) a.hit = b.hit = 1;
+          // Mise en travers selon le point touché.
+          a.spin = clamp(a.spin + ((pz - a.z) * nx - (px - a.x) * nz) * imp * 0.12, -2, 2);
+          b.spin = clamp(b.spin - ((pz - b.z) * nx - (px - b.x) * nz) * imp * 0.12, -2, 2);
+          this.record(a, -nx, -nz, px, pz, -rel * 0.6, 0, 'car'); this.record(b, nx, nz, px, pz, -rel * 0.6, 0, 'car');
         }
       }
+    }
+  }
+
+  updateBottles(dt) {
+    // Réparation : prise seulement par une voiture abîmée, revient après un tour environ.
+    const kit = this.repair;
+    if (kit.wait > 0) kit.wait -= dt;
+    else if (this.running) {
+      const c = this.cars.find((q) => q.damage > 0.03 && Math.hypot(q.x - kit.x, q.z - kit.z) < 2.2);
+      if (c) { kit.wait = 45; c.damage = 0; c.pull = 0; c.repaired = true; }
+    }
+    for (const b of this.bottles) {
+      if (b.wait > 0) { b.wait -= dt; continue; }
+      const c = this.cars.find((q) => Math.hypot(q.x - b.x, q.z - b.z) < 2.1);
+      if (!c || !this.running) continue;
+      b.wait = NITRO.respawn; c.nitro = Math.min(1, c.nitro + NITRO.bottle); c.picked++;
     }
   }
 
@@ -246,6 +316,7 @@ export class Race {
         p.drift += p.speed * dt;
         p.driftTotal += p.speed * dt;
         p.driftHold = 1.5;
+        p.nitro = Math.min(1, p.nitro + p.speed * dt * NITRO.drift);
       } else p.driftHold -= dt;
     }
   }

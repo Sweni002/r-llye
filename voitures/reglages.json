@@ -1,0 +1,490 @@
+{
+ "bmw_m4": {
+  "nom": "BMW M4 Competition",
+  "longueur": 4.79,
+  "familles": [
+   [
+    "tire",
+    "m8rim001"
+   ],
+   [
+    "rim",
+    "m8rim1"
+   ],
+   [
+    "caliper",
+    "Caliper"
+   ],
+   [
+    "paint",
+    "zx1|body151|livery"
+   ],
+   [
+    "head",
+    "light51|led111|white41"
+   ],
+   [
+    "glass",
+    "windows|headlight51"
+   ],
+   [
+    "tail",
+    "redlight|tail71|led11Mtl"
+   ],
+   [
+    "interior",
+    "interior|dash|engine|raidiator|chrome51"
+   ],
+   [
+    "chrome",
+    "piggrill|ff41"
+   ],
+   [
+    "logo",
+    "logo"
+   ],
+   [
+    "gloss",
+    "black|pillars"
+   ]
+  ],
+  "feuxArriere": "headlight51",
+  "couleur": "#eef0f2"
+ },
+ "supra": {
+  "nom": "Toyota GR Supra",
+  "longueur": 4.38,
+  "familles": [
+   [
+    "tire",
+    "Tire"
+   ],
+   [
+    "disc",
+    "BrakeDisc"
+   ],
+   [
+    "caliper",
+    "Caliper"
+   ],
+   [
+    "paint",
+    "body_paint"
+   ],
+   [
+    "glass",
+    "Glass$|Window"
+   ],
+   [
+    "tail",
+    "Taillight|BrakeLight|RedGloss"
+   ],
+   [
+    "head",
+    "Headlight$|Runninglight|Reverselight|Signal"
+   ],
+   [
+    "gloss",
+    "BlackGloss"
+   ],
+   [
+    "chrome",
+    "Chrome|Metallic"
+   ],
+   [
+    "interior",
+    "Leather|Alcantara|Carpet|Monitor|Screen"
+   ],
+   [
+    "logo",
+    "Badges"
+   ],
+   [
+    "plastic",
+    "BlackMatt|YellowGlass"
+   ]
+  ],
+  "couleur": "#b30f18",
+  "pneusParNom": true
+ },
+ "mustang": {
+  "nom": "Ford Mustang Roush",
+  "longueur": 4.79,
+  "demiTour": false,
+  "couleur": "#f2b400",
+  "familles": [
+   [
+    "paint",
+    "^Paint$"
+   ],
+   [
+    "tail",
+    "GlassRed"
+   ],
+   [
+    "glass",
+    "GlassDark|GlassMtl"
+   ],
+   [
+    "head",
+    "Lights"
+   ],
+   [
+    "rim",
+    "Wheel1A"
+   ],
+   [
+    "interior",
+    "interior"
+   ],
+   [
+    "gloss",
+    "Coloured$|BadgeA"
+   ],
+   [
+    "plastic",
+    "Grille|Textured|Base"
+   ]
+  ]
+ },
+ "nissan_gtr": {
+  "nom": "Nissan GT-R R35",
+  "longueur": 4.67,
+  "demiTour": false,
+  "couleur": "#5b2fa6",
+  "familles": [
+   [
+    "paint",
+    "lambert1"
+   ],
+   [
+    "tire",
+    "^tire$"
+   ],
+   [
+    "rim",
+    "^wheel$"
+   ],
+   [
+    "tail",
+    "RedLights|RedightGlass|side_light"
+   ],
+   [
+    "glass",
+    "^Glass$|dark_glassw|WhiteLightGlass"
+   ],
+   [
+    "interior",
+    "interier|leather|sound|underfoot"
+   ],
+   [
+    "chrome",
+    "chrome|aluminium$|engine|mirror"
+   ],
+   [
+    "plastic",
+    "plastic|Bumpers|black_alu"
+   ],
+   [
+    "gloss",
+    "carbon"
+   ],
+   [
+    "logo",
+    "symbol"
+   ]
+  ]
+ },
+ "porsche_911": {
+  "nom": "Porsche 911 Carrera 4S",
+  "longueur": 4.49,
+  "demiTour": false,
+  "couleur": "#14533a",
+  "ignorer": "^coat$",
+  "familles": [
+   [
+    "paint",
+    "^paint$"
+   ],
+   [
+    "tire",
+    "rubber"
+   ],
+   [
+    "rim",
+    "silver"
+   ],
+   [
+    "caliper",
+    "Material.001"
+   ],
+   [
+    "glass",
+    "window|^glass$|^lights$"
+   ],
+   [
+    "logo",
+    "logo|license"
+   ],
+   [
+    "plastic",
+    "plastic|full_black"
+   ]
+  ],
+  "pneusParNom": true
+ },
+ "porsche_930": {
+  "nom": "Porsche 911 Turbo 1975",
+  "longueur": 4.29,
+  "demiTour": false,
+  "couleur": "#7a0f1c",
+  "ignorer": "^coat$|material_0|refraction",
+  "familles": [
+   [
+    "paint",
+    "^paint$"
+   ],
+   [
+    "tire",
+    "930_tire"
+   ],
+   [
+    "rim",
+    "930_rim"
+   ],
+   [
+    "chrome",
+    "chromes"
+   ],
+   [
+    "glass",
+    "^glass$"
+   ],
+   [
+    "interior",
+    "wunderbaum"
+   ],
+   [
+    "logo",
+    "stickers|plate"
+   ]
+  ]
+ },
+ "porsche_gt3rs": {
+  "nom": "Porsche 911 GT3 RS",
+  "longueur": 4.55,
+  "demiTour": false,
+  "couleur": "#e4520c",
+  "familles": [
+   [
+    "paint",
+    "EXT_Carpaint|INT_Carpaint"
+   ],
+   [
+    "tire",
+    "Tyre"
+   ],
+   [
+    "rim",
+    "EXT_Rim"
+   ],
+   [
+    "disc",
+    "Disc"
+   ],
+   [
+    "caliper",
+    "caliper"
+   ],
+   [
+    "glass",
+    "Glass_Windows|glass_light_EXT"
+   ],
+   [
+    "tail",
+    "Glass_Light_INT"
+   ],
+   [
+    "head",
+    "Front_Light"
+   ],
+   [
+    "interior",
+    "^INT_"
+   ],
+   [
+    "plastic",
+    "grid|Mechanics|Flat_Light"
+   ],
+   [
+    "logo",
+    "Logos"
+   ]
+  ]
+ },
+ "aventador": {
+  "nom": "Lamborghini Aventador Ultimae",
+  "longueur": 4.87,
+  "demiTour": false,
+  "couleur": "#7bb51e",
+  "familles": [
+   [
+    "paint",
+    "Body_Color"
+   ],
+   [
+    "tire",
+    "^Tire$"
+   ],
+   [
+    "disc",
+    "Brake_Disc"
+   ],
+   [
+    "caliper",
+    "Caliper_Color"
+   ],
+   [
+    "glass",
+    "^Glass$|Dark_Glass|Refractive|Taillights_Glass"
+   ],
+   [
+    "tail",
+    "Brakelights|Red_Glass|Rear_Marking|Red_Door"
+   ],
+   [
+    "head",
+    "Headlights|Day_Running"
+   ],
+   [
+    "interior",
+    "Interior|Leather|Cloth|Carpet|Stitches|Steering|Gauge|Speedo|Labels|Buttons|Frunk"
+   ],
+   [
+    "gloss",
+    "Carbon"
+   ],
+   [
+    "rim",
+    "Black_Metal"
+   ],
+   [
+    "chrome",
+    "Aluminium|Chrome"
+   ],
+   [
+    "plastic",
+    "^Plastic$|^Black$|Underbody|material_63|Trim"
+   ]
+  ]
+ },
+ "huracan": {
+  "nom": "Lamborghini Huracán EVO Spyder",
+  "longueur": 4.52,
+  "demiTour": false,
+  "couleur": "#0a7f8c",
+  "familles": [
+   [
+    "paint",
+    "View38$"
+   ]
+  ]
+ },
+ "range_rover": {
+  "nom": "Range Rover Sport SVR",
+  "longueur": 4.88,
+  "demiTour": false,
+  "couleur": "#1d5b70",
+  "familles": [
+   [
+    "paint",
+    "^Main$|^Doors$"
+   ],
+   [
+    "tire",
+    "Tires"
+   ],
+   [
+    "rim",
+    "Disks"
+   ],
+   [
+    "disc",
+    "Break_Disk"
+   ],
+   [
+    "glass",
+    "Windows"
+   ],
+   [
+    "head",
+    "Light_Glass|Light_Base"
+   ],
+   [
+    "chrome",
+    "Tube|Range_Rover"
+   ],
+   [
+    "plastic",
+    "Bamper|Grid|Radiator_Dark"
+   ]
+  ]
+ },
+ "mercedes_g": {
+  "nom": "Mercedes-Benz G 500",
+  "longueur": 4.87,
+  "demiTour": false,
+  "couleur": "#33414b",
+  "familles": [
+   [
+    "paint",
+    "MBG"
+   ]
+  ]
+ },
+ "defender": {
+  "nom": "Land Rover Defender 110",
+  "longueur": 4.6,
+  "demiTour": false,
+  "couleur": "#2b3a26",
+  "familles": [
+   [
+    "plastic",
+    "black_chrome|matteblack|blackplastic|rubber|mesh"
+   ],
+   [
+    "tail",
+    "redplastic"
+   ],
+   [
+    "interior",
+    "seat"
+   ]
+  ]
+ },
+ "jeep": {
+  "nom": "Jeep Wrangler",
+  "longueur": 4.2,
+  "demiTour": false,
+  "couleur": "#26282b",
+  "familles": [
+   [
+    "paint",
+    "aiCarPaint1|StandardSurface4"
+   ]
+  ]
+ },
+ "ferrari_f1": {
+  "nom": "Ferrari F1 2019",
+  "longueur": 5.4,
+  "couleur": "#c20d12",
+  "ignorer": "Decals",
+  "demiTour": false,
+  "familles": [
+   [
+    "paint",
+    "Main"
+   ]
+  ]
+ }
+}

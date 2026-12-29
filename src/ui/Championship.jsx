@@ -1,10 +1,10 @@
-import { LIVERIES } from '../game/carModel.js';
+import { SLOTS } from '../game/garage.js';
 import { getMap } from '../game/maps.js';
 import { POINTS, RACES, isOver, standings } from '../game/championship.js';
 import { formatTime } from './Hud.jsx';
 
-export const carName = (id, humans) => (id >= humans ? `Voiture n° ${LIVERIES[id].num}` : humans === 2 ? `Joueur ${id + 1}` : 'Vous');
-const Dot = ({ id }) => <i className="dot" style={{ background: LIVERIES[id].base }} />;
+export const carName = (id, humans) => (id >= humans ? SLOTS[id].name : humans === 2 ? `Joueur ${id + 1}` : 'Vous');
+const Dot = ({ id }) => <i className="dot" style={{ background: SLOTS[id].color }} />;
 
 export function ChampionshipRace({ s, ch, onNext, onQuit }) {
   const table = standings(ch), over = isOver(ch), n = ch.history.length, lead = s.results[0].time;
@@ -45,7 +45,7 @@ export function ChampionshipRace({ s, ch, onNext, onQuit }) {
 
 export function ChampionshipFinal({ ch, onAgain, onQuit }) {
   const table = standings(ch), first = table[0];
-  const title = first.id >= ch.humans ? `${carName(first.id, ch.humans)} championne` : ch.humans === 2 ? `Joueur ${first.id + 1} champion` : 'Vous êtes champion';
+  const title = first.id >= ch.humans ? `${carName(first.id, ch.humans)} gagne` : ch.humans === 2 ? `Joueur ${first.id + 1} champion` : 'Vous êtes champion';
   return (
     <section className="screen veil">
       <div className="panel wide">

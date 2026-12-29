@@ -1,6 +1,7 @@
 import { CONE_GOAL, LAPS } from '../game/race.js';
-import { LIVERIES } from '../game/carModel.js';
 import { MAPS } from '../game/maps.js';
+import { CARS, SLOTS } from '../game/garage.js';
+import { LEVELS } from '../game/ai.js';
 import { outline } from '../game/track.js';
 import { POINTS, RACES } from '../game/championship.js';
 import { carName } from './Championship.jsx';
@@ -13,13 +14,35 @@ const CARDS = MAPS.map((m) => ({ ...m, ...outline(m), photo: PHOTOS[`../assets/$
 const Keys = ({ list }) => list.map((k) => <kbd key={k}>{k}</kbd>);
 function Controls({ humans }) {
   const rows = humans === 2
-    ? [['Joueur 1', ['Z', 'Q', 'S', 'D'], ['Espace'], ['R']], ['Joueur 2', ['↑', '←', '↓', '→'], ['Entrée'], ['Retour arr.']]]
-    : [['Conduite', ['Z', 'Q', 'S', 'D', '↑', '←', '↓', '→'], ['Espace'], ['R']]];
+    ? [['Joueur 1', ['Z', 'Q', 'S', 'D'], ['Espace'], ['E'], ['R']], ['Joueur 2', ['↑', '←', '↓', '→'], ['Entrée'], ['Ctrl droit'], ['Retour arr.']]]
+    : [['Conduite', ['Z', 'Q', 'S', 'D', '↑', '←', '↓', '→'], ['Espace'], ['E'], ['R']]];
   return (
     <table className="controls">
-      <thead><tr><td /><th>Conduire</th><th>Frein à main</th><th>Remise en piste</th></tr></thead>
+      <thead><tr><td /><th>Conduire</th><th>Frein à main</th><th>NOS</th><th>Remise en piste</th></tr></thead>
       <tbody>{rows.map(([name, ...keys]) => <tr key={name}><th>{name}</th>{keys.map((k, i) => <td key={i}><Keys list={k} /></td>)}</tr>)}</tbody>
     </table>
+  );
+}
+
+function Cars({ humans, garage, onCar }) {
+  return Array.from({ length: humans }, (_, i) => (
+    <label key={i} className="graphics">{humans === 2 ? `Voiture J${i + 1}` : 'Voiture'}
+      <select value={garage[i]} onChange={(e) => onCar(i, e.target.value)}>{CARS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+    </label>
+  ));
+}
+
+// Modèles 3D importés : la licence CC-BY demande de citer leurs auteurs.
+const Credits = () => (
+  <details className="credits"><summary>Crédits des modèles 3D ({CARS.length - 1} auteurs sous licence Creative Commons)</summary>{CARS.filter((c) => c.credit).map((c) => `${c.credit.titre} par ${c.credit.auteur.normalize('NFKC').replace(/ \(.*/, '')} (${c.credit.licence.replace(/ \(.*/, '')})`).join(' ; ')}. Modèles modifiés pour le jeu. Projet de fan, sans lien avec les constructeurs.</details>
+);
+
+function Level({ value, onChange }) {
+  return (
+    <fieldset className="level">
+      <legend className="sr">Niveau des adversaires</legend><span className="tag">Adversaires</span>
+      {Object.entries(LEVELS).map(([id, l]) => <label key={id}><input type="radio" name="level" checked={value === id} onChange={() => onChange(id)} /><span>{l.name}</span></label>)}
+    </fieldset>
   );
 }
 
@@ -54,7 +77,7 @@ const Card = ({ m, order }) => (
   </span>
 );
 
-export function Menu({ mapId, humans, format, calendar, saved, loading, quality, onQuality, onMap, onHumans, onFormat, onCalendar, onDraw, onStart, onChampionship, onResume }) {
+export function Menu({ mapId, humans, format, calendar, saved, loading, quality, garage, level, onLevel, onCar, onQuality, onMap, onHumans, onFormat, onCalendar, onDraw, onStart, onChampionship, onResume }) {
   const map = CARDS.find((m) => m.id === mapId), series = format === 'series', missing = RACES - calendar.length;
   // Championnat : un clic retire le circuit du calendrier ou l'ajoute à la suite.
   const toggle = (id) => onCalendar(calendar.includes(id) ? calendar.filter((c) => c !== id) : [...calendar, id]);
@@ -88,7 +111,6 @@ export function Menu({ mapId, humans, format, calendar, saved, loading, quality,
             <dl>
               <div><dt>Distance totale</dt><dd>{km.toFixed(0)} km</dd></div>
               <div><dt>Points par course</dt><dd>{POINTS.slice(0, humans + 3).join(' · ')}</dd></div>
-              <div><dt>Adversaires</dt><dd>Difficile</dd></div>
             </dl>
           ) : (
             <dl>
@@ -96,7 +118,6 @@ export function Menu({ mapId, humans, format, calendar, saved, loading, quality,
               <div><dt>Surface</dt><dd>{map.surface}</dd></div>
               <div><dt>Conditions</dt><dd>{map.weather}</dd></div>
               <div><dt>Piste</dt><dd>{map.level}</dd></div>
-              <div><dt>Adversaires</dt><dd>Difficile</dd></div>
             </dl>
           )}
           <div className="buttons">
@@ -107,7 +128,9 @@ export function Menu({ mapId, humans, format, calendar, saved, loading, quality,
               : <button className="primary" disabled={loading} onClick={onStart}>{loading ? 'Chargement…' : 'Démarrer la course'}</button>}
           </div>
         </div>
-        <div className="foot"><Controls humans={humans} /><Graphics value={quality} onChange={onQuality} /></div>
+        <div className="options"><Cars humans={humans} garage={garage} onCar={onCar} /><Level value={level} onChange={onLevel} /><Graphics value={quality} onChange={onQuality} /></div>
+        <div className="foot"><Controls humans={humans} /></div>
+        <Credits />
       </div>
     </section>
   );
@@ -156,7 +179,7 @@ export function Finish({ s, onRestart, onQuit }) {
         <ol className="results">
           {s.results.map((r, i) => (
             <li key={r.id} className={r.id < s.humans ? 'me' : ''}>
-              <b>{i + 1}</b><i style={{ background: LIVERIES[r.id].base }} /><span>{name(r.id)}</span><time>{gap(r, i)}</time>
+              <b>{i + 1}</b><i style={{ background: SLOTS[r.id].color }} /><span>{name(r.id)}</span><time>{gap(r, i)}</time>
             </li>
           ))}
         </ol>

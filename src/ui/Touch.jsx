@@ -15,6 +15,7 @@ export default function Touch({ game }) {
       <button className="touch-pause" aria-label="Pause" onClick={() => game.setPaused(true)}>II</button>
       <div>
         <button aria-label="Frein à main" {...hold('hand')}>DRIFT</button>
+        <button aria-label="NOS" {...hold('nitro')}>NOS</button>
         <button aria-label="Freiner" {...hold('down')}>▼</button>
         <button aria-label="Accélérer" {...hold('up')}>▲</button>
       </div>

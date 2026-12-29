@@ -28,7 +28,9 @@ export class Sound {
     const n = c.createBufferSource(), band = c.createBiquadFilter(), gravel = c.createGain();
     n.buffer = this.noise; n.loop = true; band.type = 'bandpass'; band.Q.value = 0.6; gravel.gain.value = 0;
     n.connect(band).connect(gravel).connect(out); n.start();
-    return { out, pan, filter, engine, osc, band, gravel };
+    const h = c.createBiquadFilter(), hiss = c.createGain();
+    h.type = 'highpass'; h.frequency.value = 3200; hiss.gain.value = 0; n.connect(h).connect(hiss).connect(out);
+    return { hiss, out, pan, filter, engine, osc, band, gravel };
   }
 
   update(cars, active) {
@@ -39,7 +41,9 @@ export class Sound {
       const car = cars[i], duo = cars.length > 1;
       set(v.out.gain, car ? (duo ? 0.65 : 1) : 0);
       if (!car) return;
-      const gas = car.throttle || 0, f = (45 + car.rpm * 135) * (i ? 1.12 : 1);
+      const gas = car.throttle || 0, f = (45 + car.rpm * 135) * (i ? 1.12 : 1) * (car.boosting ? 1.12 : 1);
+      // Sifflement de la NOS.
+      set(v.hiss.gain, car.boosting ? 0.32 : 0, 0.06);
       set(v.pan.pan, duo ? (i ? 0.5 : -0.5) : 0);
       for (const { o, ratio } of v.osc) set(o.frequency, f * ratio);
       set(v.filter.frequency, 350 + car.rpm * 1500 + gas * 900);
@@ -55,6 +59,20 @@ export class Sound {
     n.buffer = this.noise; f.type = 'lowpass'; f.frequency.value = 420;
     g.gain.setValueAtTime(0.9 * power, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.25);
     n.connect(f).connect(g).connect(this.master); n.start(); n.stop(c.currentTime + 0.3);
+  }
+
+  // Choc : coup sourd, tôle froissée et bris de verre selon la violence.
+  crash(power = 1, glass = false) {
+    this.thump(power);
+    if (!this.ctx || this.muted) return;
+    const c = this.ctx, burst = (type, f, q, vol, dur, delay = 0) => {
+      const n = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + delay;
+      n.buffer = this.noise; n.playbackRate.value = 0.7 + Math.random() * 0.6; b.type = type; b.frequency.value = f; b.Q.value = q;
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      n.connect(b).connect(g).connect(this.master); n.start(t, Math.random()); n.stop(t + dur);
+    };
+    burst('bandpass', 900, 1.2, 0.8 * power, 0.35); burst('bandpass', 2300, 4, 0.5 * power, 0.22, 0.03);
+    if (glass) for (let i = 0; i < 5; i++) burst('bandpass', 4200 + Math.random() * 4000, 14, 0.5 * power, 0.12, 0.05 + Math.random() * 0.3);
   }
 
   beep(freq, dur = 0.15) {

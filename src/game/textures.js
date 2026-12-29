@@ -46,24 +46,6 @@ function wrapDot(g, w, h, x, y, rx, ry, rot = 0) {
   }
 }
 
-// Carte de normales calculée depuis la luminosité d'une texture raccordable.
-export function reliefOf(texture, strength, size = 512) {
-  const src = canvas(size, size, (g) => { g.fillStyle = '#888'; g.fillRect(0, 0, size, size); g.drawImage(texture.image, 0, 0, size, size); });
-  const d = src.getContext('2d').getImageData(0, 0, size, size).data;
-  const H = (x, y) => { const i = (((y + size) % size) * size + ((x + size) % size)) * 4; return (d[i] + d[i + 1] + d[i + 2]) / 765; };
-  const out = canvas(size, size, (g) => {
-    const img = g.createImageData(size, size);
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const nx = (H(x - 1, y) - H(x + 1, y)) * strength, ny = (H(x, y + 1) - H(x, y - 1)) * strength, l = Math.hypot(nx, ny, 1), i = (y * size + x) * 4;
-      img.data[i] = (nx / l * 0.5 + 0.5) * 255; img.data[i + 1] = (ny / l * 0.5 + 0.5) * 255; img.data[i + 2] = (0.5 / l + 0.5) * 255; img.data[i + 3] = 255;
-    }
-    g.putImageData(img, 0, 0);
-  });
-  const t = new THREE.CanvasTexture(out);
-  t.wrapS = texture.wrapS; t.wrapT = texture.wrapT; t.anisotropy = 4;
-  return t;
-}
-
 export function chevronTexture() {
   return toTexture(canvas(256, 128, (g) => {
     g.fillStyle = '#c9141b'; g.fillRect(0, 0, 256, 128); g.fillStyle = '#f5f5f2';
@@ -71,10 +53,17 @@ export function chevronTexture() {
   }));
 }
 
-export function roadTexture(o) {
-  const rnd = mulberry32(3);
-  const c = canvas(1024, 1024, (g, w, h) => {
-    g.fillStyle = o.base; g.fillRect(0, 0, w, h);
+// Piste : photo PBR répétée et teintée, puis ornières, marquage et bords fondus dans le terrain.
+export function roadTexture(o, set) {
+  const rnd = mulberry32(3), size = 2048;
+  const c = canvas(size, size, (g) => {
+    const w = 1024, h = 1024, k = size / 4, a = set.average, to = new THREE.Color(o.base);
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) g.drawImage(set.map.image, x * k, y * k, k, k);
+    const photo = g.getImageData(0, 0, size, size), q = photo.data;
+    const f = [[to.r, a.r], [to.g, a.g], [to.b, a.b]].map(([t, v]) => (Math.min(5, t / Math.max(v, 0.01))) ** (1 / 2.2));
+    for (let i = 0; i < q.length; i += 4) { q[i] *= f[0]; q[i + 1] *= f[1]; q[i + 2] *= f[2]; }
+    g.putImageData(photo, 0, 0);
+    g.scale(2, 2);
     for (let i = 0; i < 500; i++) {
       const l = rnd();
       g.fillStyle = l > 0.5 ? `rgba(${o.light},${0.08 + rnd() * 0.12})` : `rgba(${o.dark},${0.05 + rnd() * 0.1})`;
@@ -84,11 +73,6 @@ export function roadTexture(o) {
     for (const [x, a] of [[300, 1], [400, 0.8], [600, 0.8], [705, 1]]) for (let i = 0; i < 40; i++) {
       g.fillStyle = `rgba(${o.rut},${a * o.rutAlpha * (0.3 + rnd() * 0.5)})`;
       wrapDot(g, w, h, x + (rnd() - 0.5) * 34, rnd() * h, 8 + rnd() * 14, 90 + rnd() * 160);
-    }
-    for (let i = 0; i < o.specks; i++) {
-      const v = o.speck[0] + rnd() * o.speck[1], s = (0.6 + rnd() * rnd() * 3) * (o.speckSize ?? 1);
-      g.fillStyle = `rgba(${v},${v * o.speck[2]},${v * o.speck[3]},${0.3 + rnd() * 0.5})`;
-      wrapDot(g, w, h, rnd() * w, rnd() * h, s, s * (0.7 + rnd() * 0.6), rnd() * 3);
     }
     if (o.lines) {
       // Marquage usé : deux lignes de rive et un axe discontinu.
@@ -100,14 +84,16 @@ export function roadTexture(o) {
       wear(112, 0, h, 12); wear(w - 124, 0, h, 12); wear(w / 2 - 6, h * 0.1, h * 0.52, 12);
     }
     // Bords irréguliers qui se fondent dans l'herbe.
-    const img = g.getImageData(0, 0, w, h), d = img.data;
-    for (let y = 0; y < h; y++) {
-      const t = (y / h) * Math.PI * 2;
-      const e = [0, 2.4].map((p) => 62 + (o.lines ? 0.25 : 1) * (20 * Math.sin(t * 3 + p) + 13 * Math.sin(t * 8 + p * 2) + 7 * Math.sin(t * 21 + p)));
-      for (let x = 0; x < w; x++) {
-        const edge = x < w / 2 ? x - e[0] : w - x - e[1];
-        const a = Math.min(1, Math.max(0, (edge + (rnd() - 0.5) * o.soft) / o.soft));
-        d[(y * w + x) * 4 + 3] = a * 255;
+    const img = g.getImageData(0, 0, size, size), d = img.data;
+    for (let y = 0; y < size; y++) {
+      const t = (y / size) * Math.PI * 2;
+      const e = [0, 2.4].map((p) => 124 + (o.lines ? 0.25 : 1) * (40 * Math.sin(t * 3 + p) + 26 * Math.sin(t * 8 + p * 2) + 14 * Math.sin(t * 21 + p)));
+      for (let x = 0; x < size; x++) {
+        const edge = x < size / 2 ? x - e[0] : size - x - e[1], i = (y * size + x) * 4;
+        if (edge > o.soft * 3) continue;
+        // Les cailloux clairs de la photo dépassent en premier : la transition suit la matière.
+        const lum = (q[i] + q[i + 1] + q[i + 2]) / 765 - 0.45;
+        d[i + 3] = Math.min(1, Math.max(0, (edge + (lum * 2.2 + (rnd() - 0.5) * 0.4) * o.soft * 2) / (o.soft * 1.2))) * 255;
       }
     }
     g.putImageData(img, 0, 0);
@@ -115,23 +101,6 @@ export function roadTexture(o) {
   const t = toTexture(c);
   t.wrapT = THREE.RepeatWrapping;
   return t;
-}
-
-export function groundTexture(o) {
-  const rnd = mulberry32(5);
-  return toTexture(canvas(512, 512, (g, w, h) => {
-    g.fillStyle = o.base; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 260; i++) {
-      g.fillStyle = o.spots[i % 3];
-      wrapDot(g, w, h, rnd() * w, rnd() * h, 14 + rnd() * 50, 14 + rnd() * 50);
-    }
-    const [r, dr, gr, dg, b, db] = o.blade;
-    for (let i = 0; i < 16000; i++) {
-      const l = rnd();
-      g.fillStyle = `rgba(${r + l * dr},${gr + l * dg},${b + l * db},.42)`;
-      wrapDot(g, w, h, rnd() * w, rnd() * h, 0.8, 2 + rnd() * 4, rnd() * 3);
-    }
-  }), { repeat: true });
 }
 
 const mid = ([r, dr, g, dg, b, db]) => [r + dr * 0.45, g + dg * 0.45, b + db * 0.45];
@@ -182,62 +151,26 @@ export function tuftTexture(pal) {
   }), mid(pal));
 }
 
-export function barkTexture() {
-  const rnd = mulberry32(17);
-  return toTexture(canvas(64, 128, (g, w, h) => {
-    g.fillStyle = '#6b5a48'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 260; i++) {
-      g.fillStyle = rnd() > 0.5 ? 'rgba(40,31,24,.35)' : 'rgba(150,134,112,.28)';
-      wrapDot(g, w, h, rnd() * w, rnd() * h, 1 + rnd() * 2, 5 + rnd() * 16);
-    }
-  }), { repeat: true });
-}
-
-// `sun` : direction du soleil, pour placer son halo.
-export function skyTexture(o, sun) {
-  const rnd = mulberry32(23);
-  return toTexture(canvas(2048, 1024, (g, w, h) => {
-    const s = g.createLinearGradient(0, 0, 0, h * 0.52);
-    s.addColorStop(0, o.stops[0]); s.addColorStop(0.55, o.stops[1]); s.addColorStop(1, o.stops[2]);
-    g.fillStyle = s; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < (o.stars ?? 0); i++) {
-      const m = rnd();
-      g.fillStyle = `rgba(${215 + m * 40},${225 + m * 25},255,${0.25 + m * m * 0.75})`;
-      g.beginPath(); g.arc(rnd() * w, Math.sqrt(rnd()) * h * 0.49, 0.35 + m * m * 0.7, 0, 7); g.fill();
-    }
-    if (o.glow) {
-      const u = ((Math.atan2(sun[2], -sun[0]) / (Math.PI * 2) + 1) % 1) * w, v = (Math.acos(sun[1] / Math.hypot(...sun)) / Math.PI) * h;
-      for (const [r, a] of [[520, 0.55], [170, 0.75], [34, 1]]) for (const k of [-w, 0, w]) {
-        const f = g.createRadialGradient(u + k, v, 0, u + k, v, r);
-        f.addColorStop(0, `rgba(${o.glow},${a})`); f.addColorStop(1, `rgba(${o.glow},0)`);
-        g.fillStyle = f; g.fillRect(0, 0, w, h);
-      }
-    }
-    for (let i = 0; i < o.clouds; i++) {
-      const cx = rnd() * w, cy = h * (0.2 + rnd() * 0.24), size = 40 + rnd() * 120;
-      for (let k = 0; k < 26; k++) {
-        const x = cx + (rnd() - 0.5) * size * 3.4, y = cy + (rnd() - 0.6) * size * 0.5, r = size * (0.2 + rnd() * 0.45);
-        for (const k2 of [-w, 0, w]) {
-          const f = g.createRadialGradient(x + k2, y, 0, x + k2, y, r);
-          f.addColorStop(0, `rgba(${o.cloud},.2)`); f.addColorStop(1, `rgba(${o.cloud},0)`);
-          g.fillStyle = f; g.fillRect(x + k2 - r, y - r, r * 2, r * 2);
-        }
-      }
-    }
-    // Deux chaînes de reliefs à l'horizon (sommes de sinus périodiques, donc raccordables).
+// Chaînes de reliefs lointaines, dessinées sur un anneau transparent devant le ciel HDRI.
+export function rangeTexture(o, horizon) {
+  const t = toTexture(canvas(4096, 256, (g, w, h) => {
     o.range.forEach((color, layer) => {
-      g.fillStyle = color; g.beginPath(); g.moveTo(0, h);
+      const c = new THREE.Color(color).lerp(horizon, layer ? 0.35 : 0.6);
+      const f = g.createLinearGradient(0, 0, 0, h);
+      f.addColorStop(0, `#${c.getHexString()}`); f.addColorStop(1, `#${c.clone().lerp(horizon, 0.7).getHexString()}`);
+      g.fillStyle = f; g.beginPath(); g.moveTo(0, h);
       for (let x = 0; x <= w + 3; x += 3) {
         const a = (x / w) * Math.PI * 2, p = layer * 2.1;
-        let e = 0.5 + 0.28 * Math.sin(a * 5 + p) + 0.22 * Math.sin(a * 11 + p * 3) + 0.13 * Math.sin(a * 23 + p) + 0.06 * Math.sin(a * 61 + p);
+        let e = 0.5 + 0.28 * Math.sin(a * 5 + p) + 0.22 * Math.sin(a * 11 + p * 3) + 0.13 * Math.sin(a * 23 + p) + 0.06 * Math.sin(a * 61 + p) + 0.03 * Math.sin(a * 143 + p);
         if (o.flat) e = Math.round(e * 3) / 3 + 0.04 * Math.sin(a * 40);
         if (o.snow) e += 0.12 * Math.abs(Math.sin(a * 37 + p));
-        g.lineTo(x, h * (0.5 - Math.max(0, e) * o.peaks * (layer ? 0.035 : 0.055)));
+        g.lineTo(x, h * (0.94 - Math.max(0, e) * Math.min(1, o.peaks * (layer ? 0.34 : 0.52))));
       }
       g.lineTo(w, h); g.fill();
     });
-    g.fillStyle = o.ground; g.fillRect(0, h * 0.515, w, h);
   }));
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
 }
 
 export function bannerTexture() {
@@ -250,4 +183,10 @@ export function bannerTexture() {
     g.fillStyle = '#fff'; g.font = 'italic 900 92px Arial, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('RALLYE', w / 2, h / 2 + 6);
   }));
+}
+
+// Teinte qui amène la couleur moyenne d'une photo vers celle voulue par le circuit.
+export function tint(set, target, amount = 1) {
+  const c = new THREE.Color(target), a = set.average, f = (t, v) => 1 + (Math.min(14, t / Math.max(v, 0.01)) - 1) * amount;
+  return new THREE.Color(f(c.r, a.r), f(c.g, a.g), f(c.b, a.b));
 }
