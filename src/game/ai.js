@@ -22,7 +22,9 @@ export function racingLine(track) {
   const { n, px, pz, tx, tz, halfWidth } = track, m = Math.round(n / 5), max = halfWidth - 1.5;
   const at = Array.from({ length: m }, (_, k) => Math.round((k * n) / m) % n), e = new Float32Array(m);
   const X = (k) => px[at[k]] + tz[at[k]] * e[k], Z = (k) => pz[at[k]] - tx[at[k]] * e[k];
-  for (let it = 0; it < 1500; it++) for (let k = 0; k < m; k++) {
+  const open = !!track.open;
+  // Épreuve en ligne : extrémités fixes, et convergence locale donc moins de passes.
+  for (let it = 0; it < (open ? 420 : 1500); it++) for (let k = open ? 2 : 0; k < (open ? m - 2 : m); k++) {
     const a = (k + m - 2) % m, b = (k + m - 1) % m, c = (k + 1) % m, d = (k + 2) % m, i = at[k];
     const x = (4 * (X(b) + X(c)) - X(a) - X(d)) / 6, z = (4 * (Z(b) + Z(c)) - Z(a) - Z(d)) / 6;
     const want = (x - px[i]) * tz[i] - (z - pz[i]) * tx[i];
@@ -31,10 +33,10 @@ export function racingLine(track) {
   const offset = new Float32Array(n), curvature = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const f = (i * m) / n, k = Math.floor(f), t = f - k;
-    const [a, b, c, d] = [-1, 0, 1, 2].map((o) => e[(k + o + m) % m]);
+    const [a, b, c, d] = [-1, 0, 1, 2].map((o) => e[open ? clamp(k + o, 0, m - 1) : (k + o + m) % m]);
     offset[i] = clamp(b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))), -max, max);
   }
-  const P = (i) => { const j = (i + n) % n; return [px[j] + tz[j] * offset[j], pz[j] - tx[j] * offset[j]]; };
+  const P = (i) => { const j = open ? clamp(i, 0, n - 1) : (i + n) % n; return [px[j] + tz[j] * offset[j], pz[j] - tx[j] * offset[j]]; };
   for (let i = 0; i < n; i++) {
     const [ax, az] = P(i - 4), [bx, bz] = P(i), [cx, cz] = P(i + 4);
     const ux = bx - ax, uz = bz - az, vx = cx - bx, vz = cz - bz;
@@ -45,7 +47,7 @@ export function racingLine(track) {
 
 export function think(race, c) {
   const level = c.player ? LEVELS.difficile : LEVELS[race.level];
-  const { track } = race, { n, step, halfWidth, line } = track, grip = race.grip;
+  const { track } = race, { n, step, halfWidth, line, open } = track, grip = race.gripAt(c.idx), at = (i) => (open ? Math.min(n - 1, i) : i % n);
   const v = Math.max(c.speed, 1), room = halfWidth - 1.1;
 
   // Coincé : marche arrière en braquant à l'opposé, puis remise en piste si cela ne suffit pas.
@@ -59,11 +61,11 @@ export function think(race, c) {
   for (const o of race.cars) {
     if (o === c) continue;
     let gap = o.idx - c.idx;
-    if (gap > n / 2) gap -= n; else if (gap < -n / 2) gap += n;
+    if (!open) { if (gap > n / 2) gap -= n; else if (gap < -n / 2) gap += n; }
     gap *= step;
     const closing = c.vf - o.vf, side = o.lat - c.lat;
     if (gap > 1 && gap < 9 + Math.max(0, closing) * 1.3 && closing > -3) {
-      const ahead = line.offset[(c.idx + Math.round(gap / step)) % n];
+      const ahead = line.offset[at(c.idx + Math.round(gap / step))];
       if (Math.abs(o.lat - (ahead + (c.dodge ?? 0))) < 2.5) {
         // Choisit le côté libre qui éloigne le moins de la trajectoire idéale.
         const options = [o.lat + 2.7, o.lat - 2.7].filter((l) => Math.abs(l) < room
@@ -95,18 +97,20 @@ export function think(race, c) {
   const lateral = (grip < 0.8 ? Math.min(1.03, level.lateral) : level.lateral) * AI.lateral * grip ** 0.75 * c.skill, braking = level.braking * AI.braking * Math.min(1, grip + 0.1);
   const reach = Math.min(70, Math.ceil((v * v) / (2 * braking) / step) + 8);
   for (let k = 0; k < reach; k += 2) {
-    const i = (c.idx + k) % n, tight = Math.abs(line.curvature[i]) + Math.abs(c.dodge) * 0.0012;
+    const i = at(c.idx + k), tight = Math.abs(line.curvature[i]) + Math.abs(c.dodge) * 0.0012;
     vmax = Math.min(vmax, Math.sqrt(lateral / Math.max(tight, 0.002) + 2 * braking * k * step));
   }
   vmax = Math.min(vmax, limit) * (c.finish !== null ? 0.6 : 1);
+  // Après l'arrivée d'une épreuve en ligne : décélération jusqu'à l'arrêt au bout de la route.
+  if (open && c.finish !== null) vmax = Math.min(vmax, Math.sqrt(Math.max(0, n - 30 - c.idx) * step * 6));
 
   // Direction : courbure de la trajectoire + correction vers un point visé devant la voiture.
-  const far = (6 + v * AI.look) / step, i = (c.idx + Math.round(far)) % n;
+  const far = (6 + v * AI.look) / step, i = at(c.idx + Math.round(far));
   const p = track.at(c.idx + far, clamp(line.offset[i] + c.dodge, -room, room));
   const travel = Math.atan2(Math.sin(c.heading) * 6 + c.vx * AI.drift, Math.cos(c.heading) * 6 + c.vz * AI.drift);
   const diff = wrap(Math.atan2(p.x - c.x, p.z - c.z) - travel);
   const yawMax = Math.min(v / 6, (25 * Math.sqrt(grip)) / v + 0.12);
-  const steer = clamp((AI.feed * line.curvature[(c.idx + Math.round((v * 0.15) / step)) % n] * v) / yawMax + diff * AI.gain, -1, 1);
+  const steer = clamp((AI.feed * line.curvature[at(c.idx + Math.round((v * 0.15) / step))] * v) / yawMax + diff * AI.gain, -1, 1);
 
   if (c.reverse > 0) {
     c.reverse -= race.dt; c.stuck = 0;

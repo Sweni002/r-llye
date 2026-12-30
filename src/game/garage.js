@@ -113,13 +113,18 @@ function glows(model) {
     model.body.add(sprite);
     list.push({ sprite, dir, base: new THREE.Color(color), x: s * x });
   }
+  const amber = [];
+  for (const [dir, [x, y, z]] of [[1, head], [-1, tail]]) for (const s of [-1, 1]) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, color: '#ff8a10', blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false })); m.position.set(s * (x + 0.12), y - 0.02, z + dir * 0.08); m.scale.setScalar(0.34); m.renderOrder = 4; m.visible = false; model.body.add(m); amber.push({ m, dir, s }); }
   const v = new THREE.Vector3();
-  return (camera, braking, night) => {
+  // signal : -1 droite, 1 gauche, 2 détresse, 0 éteint.
+  return (camera, braking, night, signal = 0, t = 0) => {
+    const on = signal && (t * 1.5) % 1 < 0.55;
     model.root.worldToLocal(v.copy(camera.position)).normalize();
+    for (const q of amber) { const f = Math.max(0, v.z * q.dir) ** 1.5; q.m.visible = on && (signal === 2 || signal === q.s) && f > 0.05; q.m.material.color.set('#ff8a10').multiplyScalar(f * 5); }
     for (const g of list) {
       // Une optique brisée ne brille plus.
       const broken = model.wear?.uHits.value.some((h) => h.w > 0.35 && Math.hypot(h.x - g.x, h.z - g.sprite.position.z) < 0.6);
-      const facing = Math.max(0, v.z * g.dir) ** 2.5, power = broken ? 0 : g.dir > 0 ? (night ? 7 : 2.6) : braking ? 4.5 : night ? 1.6 : 0.5;
+      const facing = Math.max(0, v.z * g.dir) ** 2.5, power = broken ? 0 : g.dir > 0 ? (night ? 5 : 2.6) : braking ? 3.2 : night ? 1.2 : 0.5;
       g.sprite.visible = facing * power > 0.02;
       g.sprite.material.color.copy(g.base).multiplyScalar(facing * power);
     }
@@ -171,10 +176,13 @@ function lighter(model) {
   const wheelParts = [];
   for (const w of model.wheels) w.pivot.traverse((o) => { if (o.isMesh && o !== w.disc) wheelParts.push(o); });
   let state = null;
-  // near = vrai : caisse détaillée + ombre du double ; faux : double seul.
+  // near = vrai : caisse détaillée + ombre du double ; faux : double seul ; 'cockpit' : ombre seule.
   return (near) => {
     if (near === state) return;
     state = near;
+    const inside = near === 'cockpit';
+    for (const w of model.wheels) w.pivot.visible = !inside;
+    if (inside) { for (const m of sources) m.visible = false; for (const c of group.children) c.material = GHOST; return; }
     for (const m of sources) m.visible = near;
     for (const c of group.children) c.material = near ? GHOST : c.userData.solid;
   };

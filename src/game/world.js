@@ -7,6 +7,9 @@ import * as H from './hardsurface.js';
 import { bale, fence, house, pole } from './houses.js';
 import { buildCity, cityWalls } from './city.js';
 import { buildDecor } from './decor.js';
+import { roadShader } from './reflect.js';
+import { buildWinter, snowy } from './winter.js';
+import { Stream } from './stages/stream.js';
 
 const DUMMY = new THREE.Object3D();
 const COLOR = new THREE.Color();
@@ -15,7 +18,7 @@ const COLOR = new THREE.Color();
 export const uTime = { value: 0 };
 
 // Matériau PBR complet : couleur, relief, occlusion, rugosité et métal issus de la même photo.
-function pbr(set, o = {}) {
+export function pbr(set, o = {}) {
   return new THREE.MeshStandardMaterial({ map: set.map, normalMap: set.normal, aoMap: set.arm, roughnessMap: set.arm, metalnessMap: set.arm, metalness: 0, roughness: 1, ...o });
 }
 
@@ -65,7 +68,7 @@ const TRANSLUCENT = `#include <lights_fragment_end>
   reflectedLight.directDiffuse += directLight.color*leafy*RECIPROCAL_PI*(through+around)*uTranslucency;
 }
 #endif`;
-function softNormals(mat, translucency = 1) {
+export function softNormals(mat, translucency = 1) {
   mat.onBeforeCompile = (s) => {
     s.uniforms.uTranslucency = { value: translucency };
     s.fragmentShader = `uniform float uTranslucency;\n${s.fragmentShader}`
@@ -94,7 +97,7 @@ const sway = (s) => {
   s.uniforms.uTime = uTime;
   s.vertexShader = `uniform float uTime;\n${s.vertexShader}`.replace('#include <begin_vertex>', SWAY);
 };
-function foliage(mat, translucency) {
+export function foliage(mat, translucency) {
   softNormals(mat, translucency);
   const soft = mat.onBeforeCompile;
   mat.onBeforeCompile = (s) => { soft(s); sway(s); };
@@ -153,6 +156,17 @@ function terrain(track, assets) {
         diffuseColor.rgb *= base;
         ${map.overcast || map.night ? '' : CLOUDS}`);
   };
+  if (map.snow) {
+    // Neige : roche à nu selon la pente et un bruit, grains brillants, ombres bleutées.
+    const base = mat.onBeforeCompile;
+    mat.onBeforeCompile = (s) => {
+      base(s);
+      s.fragmentShader = s.fragmentShader.replace('float cliff = smoothstep(.05,.2,vSteep);', `float grain = texture2D(uRock, vW.xz*.021).g, patchy = texture2D(uRock, vW.xz*.0047+.4).r; float cliff = smoothstep(.17,.36,vSteep+(grain-.4)*.42+(patchy-.4)*.35);`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = mix(max(roughnessFactor,.72), .9, cliffMask);`)
+        .replace('#include <opaque_fragment>', `{ vec3 cell = floor(vW*95.); float spark = fract(sin(dot(cell,vec3(12.98,78.23,37.7)))*43758.5); float tw = step(.9965,spark)*pow(max(0.,dot(normalize(vViewPosition),normal)),.5)*(1.-smoothstep(6.,26.,vViewPosition.z)); outgoingLight += tw*.55*(1.-cliffMask); float shade = 1.-smoothstep(.12,.6,dot(outgoingLight,vec3(.33))); outgoingLight *= mix(vec3(1.),vec3(.93,.98,1.08),shade*(1.-cliffMask)); }\n#include <opaque_fragment>`)
+        .replace('diffuseColor.rgb *= base;', 'cliffMask = cliff; diffuseColor.rgb *= base;').replace('#include <common>', '#include <common>\nfloat cliffMask = 0.;');
+    };
+  }
   const m = new THREE.Mesh(g, mat);
   return chunks(m, seg, size);
 }
@@ -201,22 +215,19 @@ function road(track, assets) {
   const { road: look, wet, overcast, night } = track.map, tile = (t) => { const c = t.clone(); c.repeat.set(4, 4); return c; };
   const normalMap = tile(assets.road.normal), arm = tile(assets.road.arm);
   const mat = new THREE.MeshStandardMaterial({
-    map: T.roadTexture(look, assets.road), normalMap, aoMap: arm, roughnessMap: arm, roughness: wet ? 0.42 : look.lines ? 0.85 : 1, metalness: 0,
+    map: T.roadTexture(look, assets.road), normalMap, aoMap: arm, roughnessMap: arm, roughness: look.lines ? 0.85 : 1, metalness: 0,
     normalScale: new THREE.Vector2(1.15, 1.15), envMapIntensity: wet ? 1 : 0.45,
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
-  mat.onBeforeCompile = (s) => {
-    s.uniforms.uTime = uTime;
-    // Rugosité plancher : évite le scintillement des petits cailloux.
-    s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = max(roughnessFactor, ${wet ? '0.3' : look.lines ? '0.55' : '0.82'});`);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime; varying vec3 vW;').replace('#include <map_fragment>', `#include <map_fragment>\n${overcast || night ? '' : CLOUDS}`);
-  };
+  const clouds = overcast || night ? '' : CLOUDS, common = { width: 2 * w, wet: !!wet, rain: !!track.map.rain, time: uTime, before: clouds };
+  roadShader(mat, { ...common, tar: !!look.lines, snow: !!track.map.snow });
   // Portions goudronnées : second revêtement sur les mêmes sommets, par groupes de facettes.
   let second = mat;
   if (track.paved.some(Boolean)) {
     const tarN = tile(assets.tar.normal), tarA = tile(assets.tar.arm);
     second = new THREE.MeshStandardMaterial({ map: T.roadTexture({ base: '#5a5957', light: '104,103,106', dark: '48,48,52', rut: '34,34,38', rutAlpha: 0.2, soft: 14, lines: true }, assets.tar), normalMap: tarN, aoMap: tarA, roughnessMap: tarA, roughness: 0.92, normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 0.45, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    if (wet) { second.roughness = 0.6; second.envMapIntensity = 1; }
+    roadShader(second, { ...common, tar: true, snow: !!track.map.snow });
     for (let i = 0, from = 0; i < track.n; i++) if (i === track.n - 1 || track.paved[i + 1] !== track.paved[from]) { g.addGroup(from * across * 6, (i + 1 - from) * across * 6, track.paved[from]); from = i + 1; }
   }
   const m = new THREE.Mesh(g, second === mat ? mat : [mat, second]);
@@ -265,8 +276,8 @@ function rails(track) {
 
 // Palmier : tronc courbé et palmes retombantes en plusieurs segments.
 const PALM = new THREE.CatmullRomCurve3([[0, -0.2, 0], [0.12, 2.2, 0], [0.5, 4.6, 0], [1.15, 6.6, 0]].map((v) => new THREE.Vector3(...v)));
-const palmTrunk = () => new THREE.TubeGeometry(PALM, 10, 0.15, 8);
-function palmGeometry() {
+export const palmTrunk = () => new THREE.TubeGeometry(PALM, 10, 0.15, 8);
+export function palmGeometry() {
   const rnd = mulberry32(83), cards = [], n = new THREE.Vector3();
   for (let i = 0; i < 15; i++) {
     const len = 2.7 + rnd() * 0.8, rise = i < 9 ? 0.55 : 1.15, a = (i / (i < 9 ? 9 : 6)) * 6.283 + rnd() * 0.4;
@@ -289,7 +300,7 @@ function palmGeometry() {
   return mergeGeometries(cards);
 }
 
-function cactusGeometry() {
+export function cactusGeometry() {
   const tube = (r, len) => {
     const g = new THREE.CapsuleGeometry(r, len, 5, 22), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -307,7 +318,7 @@ function cactusGeometry() {
   return g;
 }
 
-function rockGeometry(detail = 3) {
+export function rockGeometry(detail = 3) {
   // Sommets soudés : relief continu, la photo apporte le grain.
   const g = mergeVertices(new THREE.IcosahedronGeometry(1.25, detail), 1e-3), p = g.attributes.position, c = new Float32Array(p.count * 3), v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -329,7 +340,7 @@ function rockGeometry(detail = 3) {
 }
 
 // Feuilles photographiées, recolorées selon la saison ; `snow` les couvre de neige par le dessus.
-function leafMaterial(set, { recolor, snow = 0, translucency = 1 }) {
+export function leafMaterial(set, { recolor, snow = 0, translucency = 1 }) {
   const mat = foliage(new THREE.MeshLambertMaterial({ map: set.map, normalMap: set.normal, alphaTest: 0.38, side: THREE.DoubleSide, vertexColors: true }), translucency);
   const before = mat.onBeforeCompile;
   mat.onBeforeCompile = (s) => {
@@ -631,10 +642,15 @@ export function buildWorld(scene, renderer, track, assets) {
   const fog = new THREE.Color(map.fog[0]).lerp(horizon, 0.7);
   scene.fog = new THREE.Fog(fog, map.fog[1], map.fog[2]);
 
-  const street = road(track, assets);
-  scene.add(sky, terrain(track, assets), street, vegetation(track, assets), gantry(track));
-  if (map.city) scene.add(buildCity(track, assets, instances), ...cityWalls(track, instances, H.jersey(), new THREE.MeshStandardMaterial({ roughness: 0.9, normalMap: assets.rock.normal, normalScale: new THREE.Vector2(0.2, 0.2) }), new THREE.MeshStandardMaterial({ color: '#8d9296', metalness: 0.9, roughness: 0.5 })));
-  else scene.add(rails(track), tufts(track), stones(track, assets), furniture(track), paddock(track, assets), buildDecor(track, assets, street.userData.side));
+  scene.add(sky);
+  const stream = track.open ? new Stream(scene, track, assets) : null, street = stream ? null : road(track, assets);
+  if (!stream) scene.add( terrain(track, assets), street, vegetation(track, assets), gantry(track));
+  if (stream) { /* décor posé au fil de la route */ } else if (map.city) scene.add(buildCity(track, assets, instances), ...cityWalls(track, instances, H.jersey(), new THREE.MeshStandardMaterial({ roughness: 0.9, normalMap: assets.rock.normal, normalScale: new THREE.Vector2(0.2, 0.2) }), new THREE.MeshStandardMaterial({ color: '#8d9296', metalness: 0.9, roughness: 0.5 })));
+  else scene.add(tufts(track), stones(track, assets), ...[rails(track), paddock(track, assets), buildDecor(track, assets, street.userData.side)].map((g) => { g.traverse((o) => { if (o.isMesh && o.material !== street.userData.side) o.userData.dress = true; }); return g; }), furniture(track));
+  let winter = null;
+  if (map.hills === 'massif') scene.add(winter = buildWinter(track, assets));
+  // Tout ce qui est dehors porte sa couche de neige.
+  if (map.snow) { const seen = new Set(); scene.traverse((o) => { for (const m of [o.material ?? []].flat()) if (m.isMeshStandardMaterial && o.userData.dress && !seen.has(m)) { seen.add(m); snowy(m, 0.95); } }); }
   if (map.city) scene.add(buildDecor(track, assets, street.userData.side));
   scene.add(new THREE.HemisphereLight(map.hemi[0], map.hemi[1], map.hemi[2] * 0.8));
   const sun = new THREE.DirectionalLight(sunColor, sunPower);
@@ -644,23 +660,24 @@ export function buildWorld(scene, renderer, track, assets) {
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
 
-  // Éclairage par l'image : HDRI + décor réel (arbres, piste) photographiés depuis la ligne de départ.
-  const c = track.at(track.n - 6), y = track.base(c.x, c.z);
+  // Éclairage par l'image : HDRI à pleine dynamique, sol et horizon simplifiés. Une scène à part évite de
+  // compiler tous les matériaux du circuit une seconde fois, juste pour les reflets.
+  const c = track.at(track.open ? track.start : track.n - 6), y = track.base(c.x, c.z);
   sun.target.position.set(c.x, 0, c.z); sun.position.copy(sunDir).add(sun.target.position);
   sky.position.set(c.x, y, c.z);
-  scene.updateMatrixWorld(true);
-  // Pendant la capture, le ciel affiché cède la place au HDRI à pleine dynamique.
-  const ldr = dome.material, hdr = skyMat(assets.light);
-  hdr.color.copy(ldr.color).multiplyScalar(info.scale);
-  dome.material = hdr; if (disc) disc.visible = map.night;
-  // Les versions lointaines des arbres suffisent dans les reflets.
-  scene.traverse((o) => { if (o.userData.lod?.[0] < 0) o.visible = false; });
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const env = pmrem.fromScene(scene, 0, 0.5, 1000, { size: 256, position: new THREE.Vector3(c.x, y + 1.3, c.z) });
+  const mini = new THREE.Scene(), power = map.night ? 0.05 : map.overcast ? 0.34 : 0.55, flat = (o) => new THREE.MeshBasicMaterial({ fog: false, side: THREE.DoubleSide, ...o });
+  const hdr = skyMat(assets.light); hdr.color.copy(dome.material.color).multiplyScalar(info.scale);
+  const vault = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 32), hdr); vault.rotation.copy(dome.rotation);
+  const groundTone = new THREE.Color(map.ground.base), roadTone = new THREE.Color(map.road.base);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(700, 48).rotateX(-Math.PI / 2).translate(0, -1.3, 0), flat({ color: groundTone.multiplyScalar(power) }));
+  const lane = new THREE.Mesh(new THREE.PlaneGeometry(track.halfWidth * 2, 240).rotateX(-Math.PI / 2).translate(0, -1.28, 0), flat({ color: roadTone.multiplyScalar(power) }));
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(34, 34, 16, 72, 1, true).translate(0, 5, 0), flat({ map: T.horizonTexture(map), transparent: true, alphaTest: 0.3 })); belt.material.color.setScalar(map.night && !map.city ? 0.06 : map.night ? 1.4 : map.overcast ? 0.6 : 0.9);
+  mini.add(vault, floor, lane, belt);
+  const pmrem = new THREE.PMREMGenerator(renderer), env = pmrem.fromScene(mini, 0, 0.5, 1000, { size: 256 });
   scene.environment = env.texture;
   scene.environmentIntensity = 0.95;
   pmrem.dispose();
-  dome.material = ldr; hdr.dispose(); if (disc) disc.visible = true;
+  for (const o of mini.children) { o.geometry.dispose(); if (o !== vault) o.material.map?.dispose(); o.material.dispose(); }
 
   const ranged = [], lods = [], spinners = [];
   scene.traverse((o) => { if (o.userData.spin) spinners.push(o); });
@@ -672,7 +689,7 @@ export function buildWorld(scene, renderer, track, assets) {
       for (const m of [o.material ?? []].flat()) {
         m.map?.dispose(); m.normalMap?.dispose(); m.roughnessMap?.dispose(); m.emissiveMap?.dispose(); m.aoMap?.dispose(); m.userData.depth?.dispose(); m.dispose(); }
     });
-    env.dispose(); assets.dispose();
+    stream?.dispose(); env.dispose(); assets.dispose();
   };
-  return { sky, sun, sunVec, sunDir, ranged, lods, spinners, dispose };
+  return { sky, sun, sunVec, sunDir, ranged, lods, spinners, winter, stream, dispose };
 }

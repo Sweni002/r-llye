@@ -151,6 +151,18 @@ export function tuftTexture(pal) {
   }), mid(pal));
 }
 
+// Touffe de graminées : brins fins en gerbe, plus larges et clairsemés vers le haut.
+export function clumpTexture() {
+  const rnd = mulberry32(29), pal = [120, 110, 118, 100, 62, 50];
+  return toCutout(canvas(256, 256, (g, w, h) => {
+    for (let i = 0; i < 95; i++) {
+      const a = (rnd() - 0.5) * 1.5, len = h * (0.45 + rnd() * 0.5) * (1 - Math.abs(a) * 0.35), x = w / 2 + (rnd() - 0.5) * w * 0.3, X = x + Math.sin(a) * len * 0.62, y = h - Math.cos(a) * len, t = 1.6 + rnd() * 1.7;
+      const f = g.createLinearGradient(0, h, 0, y); f.addColorStop(0, shade(pal, rnd() * 0.25)); f.addColorStop(1, shade(pal, 0.5 + rnd() * 0.5)); g.fillStyle = f;
+      g.beginPath(); g.moveTo(x - t, h); g.quadraticCurveTo(x + (X - x) * 0.25, h - len * 0.6, X, y); g.quadraticCurveTo(x + (X - x) * 0.25 + t * 1.6, h - len * 0.6, x + t, h); g.fill();
+    }
+  }), mid(pal));
+}
+
 // Chaînes de reliefs lointaines, dessinées sur un anneau transparent devant le ciel HDRI.
 export function rangeTexture(o, horizon) {
   const t = toTexture(canvas(4096, 256, (g, w, h) => {
@@ -189,4 +201,20 @@ export function bannerTexture() {
 export function tint(set, target, amount = 1) {
   const c = new THREE.Color(target), a = set.average, f = (t, v) => 1 + (Math.min(14, t / Math.max(v, 0.01)) - 1) * amount;
   return new THREE.Color(f(c.r, a.r), f(c.g, a.g), f(c.b, a.b));
+}
+
+// Bande d'horizon vue dans les reflets : lisière d'arbres, crêtes nues ou immeubles selon le circuit.
+export function horizonTexture(map) {
+  const rnd = mulberry32(map.seed + 3);
+  const t = toTexture(canvas(1024, 128, (g, w, h) => {
+    if (map.city) {
+      for (let x = 0; x < w;) { const b = 22 + rnd() * 40, top = rnd() * 60; g.fillStyle = ['#8d8375', '#6d4438', '#3c4650', '#8f8d88'][Math.floor(rnd() * 4)]; g.fillRect(x, top, b, h); for (let y = top + 5; y < h; y += 9) for (let k = 3; k < b - 4; k += 7) { g.fillStyle = map.night && rnd() < 0.45 ? '#ffd08a' : '#1b242c'; g.fillRect(x + k, y, 4, 5); } x += b; }
+      return;
+    }
+    const [r, dr, gr, dg, b, db] = map.leaf, thick = map.density ?? 1;
+    for (let i = 0; i < 260 * thick; i++) { const k = rnd() * 0.7, x = rnd() * w, y = h * (0.42 + rnd() * 0.4), q = 6 + rnd() * 17; g.fillStyle = map.snow && rnd() < 0.5 ? '#c3ccd4' : `rgb(${(r + dr * k) * 0.7 | 0},${(gr + dg * k) * 0.7 | 0},${(b + db * k) * 0.7 | 0})`; for (const o of [-w, 0, w]) { g.beginPath(); g.ellipse(x + o, y, q, q * 1.2, 0, 0, 7); g.fill(); g.fillRect(x + o - 1.5, y, 3, h); } }
+    g.fillStyle = map.ground.base; g.fillRect(0, h * 0.86, w, h);
+  }));
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
 }

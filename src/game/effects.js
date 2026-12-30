@@ -11,15 +11,15 @@ export class Dust {
     g.setAttribute('position', this.pos); g.setAttribute('info', this.info);
     this.material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uScale: { value: 500 }, uColor: { value: new THREE.Color(color) }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color('#fff') } },
-      vertexShader: `attribute vec2 info; uniform float uScale; varying float vA; varying float vSeed;
-        void main(){ vSeed = float(gl_VertexID); vec4 mv = modelViewMatrix*vec4(position,1.); vA = info.y * smoothstep(1.,4.,-mv.z);
+      uniforms: { uScale: { value: 500 }, uColor: { value: new THREE.Color(color) }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color('#fff') }, uTail: { value: new THREE.Vector4() }, uHead: { value: new THREE.Vector4() } },
+      vertexShader: `attribute vec2 info; uniform float uScale; varying vec3 vV; varying float vA; varying float vSeed;
+        void main(){ vSeed = float(gl_VertexID); vec4 mv = modelViewMatrix*vec4(position,1.); vV = mv.xyz; vA = info.y * smoothstep(1.,4.,-mv.z);
         gl_Position = projectionMatrix*mv;
         // Avance la profondeur : le nuage n'est plus coupé net par le sol.
         vec4 near = projectionMatrix*(mv+vec4(0.,0.,min(info.x*1.4,-mv.z*.5),0.)); gl_Position.z = near.z/near.w*gl_Position.w;
         gl_PointSize = min(info.x*uScale/max(-mv.z,.5), 420.); }`,
       // Volume simulé : chaque bouffée est éclairée comme une boule bosselée.
-      fragmentShader: `uniform vec3 uColor, uSun, uSunColor; varying float vA; varying float vSeed;
+      fragmentShader: `uniform vec3 uColor, uSun, uSunColor; uniform vec4 uTail, uHead; varying vec3 vV; varying float vA; varying float vSeed;
         float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5); }
         float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y); }
         void main(){ vec2 p = (gl_PointCoord-.5)*vec2(2.,-2.); float r = dot(p,p); if(r>1.||vA<.004) discard;
@@ -27,7 +27,7 @@ export class Dust {
         float a = vA*smoothstep(1.,.15,r)*smoothstep(.12,.68,k+.32*(1.-r)); if(a<.004) discard;
         vec3 nor = normalize(vec3(p+(k-.5)*.9, sqrt(1.-r)+.15));
         float l = .5+.5*dot(nor,uSun);
-        gl_FragColor = vec4(uColor*(.3+.62*l*uSunColor), a); }`,
+        vec3 t = vV-uTail.xyz, h2 = vV-uHead.xyz; gl_FragColor = vec4(uColor*(.3+.62*l*uSunColor+vec3(1.,.07,.02)*uTail.w/(1.+dot(t,t)*.7)+vec3(.9,.95,1.)*uHead.w/(1.+dot(h2,h2)*.12)), a); }`,
     });
     this.mesh = new THREE.Points(g, this.material);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 5;
@@ -38,7 +38,7 @@ export class Dust {
     const r = Math.random;
     Object.assign(p, {
       life: 1, dur: 0.7 + r() * 1.1, x: x + (r() - 0.5) * 0.5, y: y + 0.12, z: z + (r() - 0.5) * 0.5,
-      vx: vx + (r() - 0.5) * 2, vy: 0.4 + r() * 1.3, vz: vz + (r() - 0.5) * 2, size: 0.5 + r() * 0.6, a: 0.12 + power * 0.3,
+      vx: vx + (r() - 0.5) * 2, vy: 0.4 + r() * 1.3, vz: vz + (r() - 0.5) * 2, size: (0.5 + r() * 0.6) * (this.fine ? 0.6 : 1), a: (0.12 + power * 0.3) * (this.fine ? 0.42 : 1),
     });
   }
 
@@ -69,9 +69,16 @@ export class Tracks {
     this.pos = new THREE.BufferAttribute(new Float32Array(max * 12), 3).setUsage(THREE.DynamicDrawUsage);
     this.col = new THREE.BufferAttribute(new Float32Array(max * 16), 4).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.pos); g.setAttribute('color', this.col); g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
-      vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5,
-    }));
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }), soft = !track.map.road.lines, snow = !!track.map.snow;
+    // Sillon : fond tassé avec l'empreinte des pavés du pneu, bourrelets clairs rejetés sur les côtés.
+    mat.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vS; varying vec3 vT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvS = mod(float(gl_VertexID),2.)*2.-1.; vT = position;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vS; varying vec3 vT; float th(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5); }').replace('#include <color_fragment>', `#include <color_fragment>
+        { float e = abs(vS), n = th(floor(vT.xz*38.)), tread = step(.38,fract((vT.x+vT.z)*7.+e*.6))*step(.12,fract(e*2.6+.1)); float near_ = 1.-smoothstep(9.,26.,length(vT-cameraPosition));
+          diffuseColor.rgb *= 1.-.3*tread*near_; diffuseColor.a *= .72+.4*n; ${soft ? `float rim = smoothstep(.62,.8,e)*(1.-smoothstep(.9,1.,e+n*.12)); diffuseColor.rgb = mix(diffuseColor.rgb, ${snow ? 'vec3(.78,.83,.9)' : 'diffuseColor.rgb*2.6'}, rim); float wall = smoothstep(.45,.6,e)*(1.-smoothstep(.6,.72,e)); diffuseColor.rgb *= 1.-.4*wall; diffuseColor.a *= 1.-smoothstep(.92,1.,e);` : 'diffuseColor.a *= 1.-smoothstep(.7,1.,e);'} }`);
+    };
+    mat.customProgramCacheKey = () => `traces-${soft}-${snow}`;
+    this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = -1;
   }
 
@@ -82,7 +89,7 @@ export class Tracks {
     if (!l) { this.last[w] = { x, z, alpha: 0 }; return; }
     const dx = x - l.x, dz = z - l.z, d = Math.hypot(dx, dz);
     if (d < 0.45) return;
-    const nx = (dz / d) * 0.12, nz = (-dx / d) * 0.12, i = this.next * 4;
+    const wide = this.track.map.snow ? 0.21 : this.track.map.road.lines ? 0.125 : 0.17, nx = (dz / d) * wide, nz = (-dx / d) * wide, i = this.next * 4;
     const from = l.nx === undefined ? { nx, nz } : l;
     const set = (k, px, pz, a) => {
       this.pos.setXYZ(i + k, px, this.track.base(px, pz) + 0.012, pz);

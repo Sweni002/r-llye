@@ -1,6 +1,7 @@
 // Un circuit = un tracé (x, z en mètres, départ au premier point), un relief et une ambiance.
 // `grip` : adhérence relative (1 = gravier). `props` : trois sortes d'obstacles plantés autour de la piste.
 import { CIRCUITS } from './circuits.js';
+import { SKIES, SURFACES, getStage } from './stages/catalog.js';
 
 const BASE = [
   {
@@ -47,15 +48,15 @@ const BASE = [
       [30, -80], [120, -90], [200, -120], [210, -190], [130, -220], [40, -190], [-50, -200],
       [-110, -140], [-90, -60], [-130, 10], [-210, 10], [-260, 60], [-200, 122],
     ],
-    relief: 1.3, hills: 'montagnes', props: ['pine', 'pine', 'pine'], density: 1,
+    relief: 1.3, hills: 'massif', props: ['pine', 'pine', 'pine'], density: 1.05,
     leaf: [150, 90, 156, 90, 160, 90], leafTint: [0.58, 0.02, 0.1, 0.86], bushes: 120,
     tuft: [150, 60, 136, 60, 104, 60], tuftTint: [0.1, 0.05, 0.15, 0.85], tufts: 1500,
     ground: { base: '#e9eef3', spots: ['rgba(190,206,222,.14)', 'rgba(255,255,255,.22)', 'rgba(204,216,228,.12)'], blade: [214, 41, 222, 33, 232, 23] },
     tone: [0.9, 0.93, 0.98], cliff: [[0.36, 0.37, 0.4], [0.5, 0.5, 0.53]],
     road: { base: '#cdd5dd', light: '244,248,252', dark: '150,162,176', rut: '104,104,108', rutAlpha: 0.3, speck: [130, 125, 1, 1.03], speckSize: 0.6, specks: 9000, soft: 80 },
     sky: { stops: ['#8fa6bd', '#b9c7d4', '#dfe5ea'], ground: '#dfe5ea', cloud: '240,244,248', clouds: 60, range: ['#b3c0cd', '#99a9b9'], peaks: 1.7, snow: true },
-    fog: ['#d8e0e8', 50, 430], hemi: ['#dfe9f5', '#b4c0cf', 1.9], sun: ['#fff3e2', 1.9, [58, 70, -44]], exposure: 0.72,
-    dust: '#f3f7fb', dustPower: 1.2, stone: '#eef3f8', rays: 0, skid: [0.3, 0.33, 0.38], snow: true, snowfall: true, overcast: true, village: 'chalet', decor: 'nord',
+    fog: ['#c9d3de', 45, 820], hemi: ['#cfdcec', '#a9b5c4', 1.45], sun: ['#ffeed8', 2.5, [70, 46, -44]], exposure: 0.74,
+    dust: '#f1f5fa', dustPower: 2.1, stone: '#eef3f8', rays: 0, skid: [0.3, 0.33, 0.38], snow: true, snowfall: true, overcast: true, village: 'chalet', decor: 'nord',
   },
   {
     id: 'automne', hdri: 'belfast_sunset_puresky', pbr: { road: 'asphalt_04', ground: 'forest_leaves_03' }, name: 'Route d’automne', surface: 'Asphalte', weather: 'Coucher de soleil', level: 'Moyen', goalSpeed: 165,
@@ -160,10 +161,25 @@ Object.assign(THEMES, {
 });
 Object.assign(THEMES, {
   villenuit: { ...THEMES.ville, hdri: 'qwantani_night_puresky', skyPower: 0.3, skyTint: '#7f95e8', weather: 'Nuit, sol mouillé', night: true, wet: true, discPower: 3, grip: 1.12, skid: [0.01, 0.01, 0.013],
-    sky: { ...THEMES.ville.sky, range: ['#161b33', '#0e1226'] }, fog: ['#171a30', 60, 560], hemi: ['#6d7dbb', '#4b3a36', 1.0], sun: ['#aebcff', 0.6, [58, 72, -46]], exposure: 1.05, dust: '#8f8d92', rays: 0.2 },
+    sky: { ...THEMES.ville.sky, range: ['#161b33', '#0e1226'] }, fog: ['#171a30', 60, 560], hemi: ['#6d7dbb', '#4b3a36', 1.0], sun: ['#aebcff', 0.6, [58, 72, -46]], exposure: 1.05, dust: '#8b94a4', dustPower: 0.8, rays: 0.2 },
 });
 
 // `theme` donne le décor ; le circuit garde son nom, son tracé et sa largeur.
 export const MAPS = [...BASE, ...CIRCUITS.map((c) => ({ ...THEMES[c.theme], ...c }))];
 
-export const getMap = (id) => MAPS.find((m) => m.id === id) ?? MAPS[0];
+// Épreuves malgaches : ambiance d'un thème existant (ciel, brume, lumière), le reste vient du catalogue.
+const AMBIENCE = { clair: 'tropiques', matin: 'cerisiers', soir: 'desert', brume: 'brume', pluie: 'pluie', orage: 'pluie', poussiere: 'savane', nuit: 'villenuit' };
+const stages = new Map();
+function stageMap(d) {
+  const { hdri, skyPower, skyTint, night, rain, wet, overcast, discPower, sky, fog, hemi, sun, exposure, rays } = THEMES[AMBIENCE[d.skyKind]], dry = ['savane', 'epineux', 'baobab', 'canyon', 'foretseche'].filter((b) => d.flow.includes(b)).length > 1, first = SURFACES[d.surfaces.find((s) => !SURFACES[s].tar) ?? d.surfaces[0]];
+  const veil = { brume: [30, 420], pluie: [40, 620], orage: [30, 520], nuit: [70, 700], poussiere: [90, 900] }[d.skyKind] ?? [130, 960];
+  return {
+    ...d, def: d, hdri, skyPower, skyTint, night, rain, wet, overcast, discPower, hemi, sun, exposure, rays, sky: { ...sky, range: sky.range, flat: false, snow: false, peaks: { plat: 0.22, doux: 0.4, collines: 0.75, montagne: 1.15 }[d.relief] }, fog: [fog[0], ...veil],
+    ...(d.skyKind === 'orage' && { skyPower: 0.42, exposure: 0.86 }), weather: SKIES[d.skyKind], pbr: { road: first.tar ? 'gravel_road' : { gravier: 'gravel_road', sable: 'coast_sand_01' }[d.surfaces.find((s) => !SURFACES[s].tar)] ?? 'red_dirt_mud_01', ground: dry ? 'sparse_grass' : 'leafy_grass' },
+    grip: 1, halfWidth: 5, goalSpeed: 190, leaf: [52, 80, 88, 80, 30, 36], ground: { base: dry ? '#a8864a' : '#66803a' }, road: { base: first.color, lines: false }, dust: first.dust ?? '#c9a888', dustPower: wet ? 0.8 : 1.2, stone: '#9a6248', skid: [0.06, 0.035, 0.025],
+  };
+}
+export function getMap(id) {
+  const d = getStage(id); if (!d) return MAPS.find((m) => m.id === id) ?? MAPS[0];
+  if (!stages.has(id)) stages.set(id, stageMap(d)); return stages.get(id);
+}

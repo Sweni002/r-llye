@@ -17,8 +17,10 @@ export class Race {
     this.track = track;
     this.humans = humans;
     this.grip = track.map.grip;
-    this.treeGrid = new Map();
-    for (const t of [...track.trees, ...track.structures.filter((s) => !s.open).map((s) => ({ ...s, d: 0 }))]) {
+    this.treeGrid = new Map(); this.known = new Set();
+    // Épreuve en ligne : un seul passage, obstacles ajoutés tronçon par tronçon.
+    this.laps = track.open ? 1 : LAPS; this.goal = track.open ? track.finish - track.start : track.n * LAPS;
+    if (!track.open) for (const t of [...track.trees, ...track.structures.filter((s) => !s.open).map((s) => ({ ...s, d: 0 }))]) {
       if (t.d > 45) continue;
       const k = `${Math.floor(t.x / 10)},${Math.floor(t.z / 10)}`;
       if (!this.treeGrid.has(k)) this.treeGrid.set(k, []);
@@ -37,11 +39,11 @@ export class Race {
     const slots = [...(this.humans === 2 ? [2, 3] : [2]), ...free.map((f) => f.slot)];
     this.cars = grid.map((g, i) => {
       const slot = slots[i], player = i < this.humans;
-      const idx = this.track.n - 4 - (this.humans === 2 && player ? 13 : slot * 4);
+      const idx = (this.track.open ? this.track.start : this.track.n) - 4 - (this.humans === 2 && player ? 13 : slot * 4);
       const p = this.track.at(idx, slot % 2 ? -2.2 : 2.2);
       return {
         ...g, player, x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0,
-        yaw: 0, steer: 0, idx, lap: -1, lat: 0, vf: 0, vl: 0, speed: 0, slip: 0, gear: 1, rpm: 0,
+        yaw: 0, steer: 0, idx, lap: this.track.open ? 0 : -1, splits: [], lat: 0, vf: 0, vl: 0, speed: 0, slip: 0, gear: 1, rpm: 0,
         braking: false, offroad: false, finish: null, stuck: 0, hit: 0, spin: 0, damage: 0, pull: 0, impacts: [], nitro: 0.6, boosting: false, picked: 0,
         cones: 0, topSpeed: 0, drift: 0, driftTotal: 0, driftHold: 0,
       };
@@ -52,6 +54,20 @@ export class Race {
     this.repair = { ...this.track.repair, wait: 0 };
     this.time = 0;
     this.running = false;
+  }
+
+  gripAt(i) { return this.track.gripAt ? this.grip * this.track.gripAt[i] : this.grip; }
+
+  // Part du parcours accomplie, de 0 à 1.
+  fraction(c) { return clamp((this.progress(c) - (this.track.start ?? 0)) / this.goal, 0, 1); }
+
+  // Obstacles des tronçons voisins de la voiture.
+  reveal(c) {
+    const size = 120, k = Math.floor(c.idx / size);
+    for (let q = Math.max(0, k - 1); q <= Math.min(this.track.chunks - 1, k + 1); q++) {
+      if (this.known.has(q)) continue; this.known.add(q);
+      for (const t of this.track.chunk(q).solids) { const key = `${Math.floor(t.x / 10)},${Math.floor(t.z / 10)}`; if (!this.treeGrid.has(key)) this.treeGrid.set(key, []); this.treeGrid.get(key).push(t); }
+    }
   }
 
   progress(c) { return c.lap * this.track.n + c.idx; }
@@ -70,6 +86,8 @@ export class Race {
   finalResults() {
     const copy = Object.assign(Object.create(Race.prototype), this, { cars: this.cars.map((c) => ({ ...c, impacts: [] })), cones: this.cones.map((k) => ({ ...k })), bottles: this.bottles.map((b) => ({ ...b })), repair: { ...this.repair } });
     copy.players = copy.cars.slice(0, this.humans);
+    // Longue épreuve : temps des retardataires estimé à partir de leur moyenne, au lieu de simuler plusieurs minutes.
+    if (this.track.open) return this.ranking().map((c) => ({ id: this.cars.indexOf(c), time: c.finish ?? this.time / Math.max(0.05, this.fraction(c)) })).sort((a, b) => a.time - b.time);
     const end = this.time + 150;
     while (copy.time < end && copy.cars.some((c) => c.finish === null)) copy.update(1 / 60, [], true);
     return copy.ranking().map((c) => ({ id: copy.cars.indexOf(c), time: c.finish }));
@@ -100,7 +118,7 @@ export class Race {
     c.speed = Math.hypot(c.vx, c.vz);
     c.offroad = Math.abs(c.lat) > this.track.halfWidth + 0.6;
     c.steer += (inp.steer - c.steer) * Math.min(1, dt * 7);
-    let yawMax = Math.min(c.speed / 6, (25 * Math.sqrt(this.grip)) / Math.max(c.speed, 1) + 0.12);
+    let yawMax = Math.min(c.speed / 6, (25 * Math.sqrt(this.gripAt(c.idx))) / Math.max(c.speed, 1) + 0.12);
     if (inp.hand) yawMax *= 1.45;
     // Train avant faussé : la voiture tire d'un côté, d'autant plus qu'elle est abîmée.
     const yawTarget = clamp(c.steer + c.pull, -1, 1) * yawMax * (c.vf < -0.5 ? -1 : 1);
@@ -112,7 +130,7 @@ export class Race {
     let vl = c.vx * fz - c.vz * fx;
 
     // Le goudron des zones habitées accroche davantage que la terre.
-    const grip = this.grip * (this.track.paved[c.idx] && !c.offroad ? 1.15 : 1) * (1 - 0.12 * c.damage) * (inp.hand ? 1.3 : c.offroad ? 3 : 4.2);
+    const local = this.gripAt(c.idx), grip = local * (!this.track.open && this.track.paved[c.idx] && !c.offroad ? 1.15 : 1) * (1 - 0.12 * c.damage) * (inp.hand ? 1.3 : c.offroad ? 3 : 4.2);
     const lost = vl * (1 - Math.exp(-grip * dt));
     vl -= lost;
     if (vf > 0) vf += Math.abs(lost) * Math.min(1, Math.abs(vl) / (c.speed + 1)) * 0.45;
@@ -124,13 +142,16 @@ export class Race {
     }
     if (inp.throttle) vf += inp.throttle * 14.5 * (1 - 0.22 * c.damage) * Math.max(0, 1 - Math.max(vf, 0) / 76) * dt;
     if (inp.brake) {
-      if (vf > 0.5) vf = Math.max(0, vf - inp.brake * 24 * Math.min(1, this.grip + 0.1) * dt);
+      if (vf > 0.5) vf = Math.max(0, vf - inp.brake * 24 * Math.min(1, this.gripAt(c.idx) + 0.1) * dt);
       else vf = Math.max(-9, vf - inp.brake * 7 * dt);
     }
     if (inp.hand) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5 * dt);
     vf -= (vf * Math.abs(vf) * 0.001 + vf * 0.02) * dt;
     if (!inp.throttle && !inp.brake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 1.8 * dt);
     if (c.offroad && Math.abs(vf) > 9) vf -= Math.sign(vf) * (Math.abs(vf) - 9) * 0.55 * dt;
+
+    // Montées et descentes : la pesanteur freine ou entraîne la voiture.
+    if (this.track.slope) vf -= 9.8 * 0.55 * this.track.slope[c.idx] * Math.cos(c.heading - Math.atan2(this.track.tx[c.idx], this.track.tz[c.idx])) * dt * (Math.abs(vf) > 1 ? 1 : 0);
 
     c.vx = fx * vf + fz * vl;
     c.vz = fz * vf - fx * vl;
@@ -154,7 +175,11 @@ export class Race {
     const { track } = this;
     const prev = c.idx;
     c.idx = track.locate(c.x, c.z, prev);
-    if (prev - c.idx > track.n / 2) {
+    if (track.open) {
+      this.reveal(c);
+      if (c.finish === null) while (c.splits.length < track.checkpoints.length && c.idx >= track.checkpoints[c.splits.length]) c.splits.push(this.time);
+      if (c.idx >= track.finish && c.finish === null) c.finish = this.time;
+    } else if (prev - c.idx > track.n / 2) {
       c.lap++;
       if (c.lap >= LAPS && c.finish === null) c.finish = this.time;
     } else if (c.idx - prev > track.n / 2) c.lap--;
@@ -264,6 +289,8 @@ export class Race {
   updateBottles(dt) {
     // Réparation : prise seulement par une voiture abîmée, revient après un tour environ.
     const kit = this.repair;
+    // Épreuve en ligne : la bouteille suivante remplace celle que le joueur de tête a dépassée.
+    if (this.track.repairs && kit.i < this.leader().idx - 25) { const next = this.track.repairs.find((r) => r.i > this.leader().idx); if (next) Object.assign(kit, next, { wait: 0 }); }
     if (kit.wait > 0) kit.wait -= dt;
     else if (this.running) {
       const c = this.cars.find((q) => q.damage > 0.03 && Math.hypot(q.x - kit.x, q.z - kit.z) < 2.2);

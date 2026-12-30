@@ -150,6 +150,7 @@ export function buildCity(track, assets, instances) {
   for (let i = 9; i < track.n; i += 21) { const side = i % 2 ? 1 : -1; track.at(i, side * (track.halfWidth + 5.6), p); seats.push({ ...p, side }); }
   // Face avant du mobilier (+z) tournée vers la chaussée.
   const at = (q, o) => { o.position.set(q.x, track.base(q.x, q.z) + 0.18, q.z); o.rotation.y = q.heading - (q.side * Math.PI) / 2; };
+  for (const q of posts) { const a = q.heading - (q.side * Math.PI) / 2; track.lamps.push({ x: q.x + Math.sin(a) * 1.9, y: track.base(q.x, q.z) + 7.95, z: q.z + Math.cos(a) * 1.9 }); }
   group.add(instances(merge(new THREE.CylinderGeometry(0.16, 0.22, 0.8, 12).translate(0, 0.4, 0), tube([0, 0.7, 0], [0, 7.4, 0], 0.075, 10), tube([0, 7.3, 0], [0, 7.9, 1.6], 0.05, 8), box(0.34, 0.14, 0.9, 0, 7.92, 1.9, 0.04)), metal, posts, at),
     instances(merge(box(0.26, 0.03, 0.75, 0, 7.84, 1.9, 0.01)), lamp, posts, at, { cast: false }),
     instances(merge(tube([0, 0, 0], [0, 4.6, 0], 0.07, 9), tube([0, 4.5, 0], [0, 4.6, 2], 0.05, 7), box(0.34, 0.98, 0.3, 0, 4.1, 2, 0.04), [0, 1, 2].map((k) => box(0.3, 0.04, 0.2, 0, 4.52 - k * 0.3, 2.22, 0.01))), dark, lights, at, { range: 170 }),
@@ -157,7 +158,7 @@ export function buildCity(track, assets, instances) {
     instances(merge([0, 1, 2, 3].map((k) => box(1.7, 0.045, 0.1, 0, 0.45, -0.18 + k * 0.13, 0.01)), [0, 1, 2].map((k) => box(1.7, 0.1, 0.04, 0, 0.6 + k * 0.14, -0.27 - k * 0.03, 0.01)), [-0.7, 0.7].map((x) => box(0.06, 0.45, 0.45, x, 0.22, 0, 0.01)), new THREE.CylinderGeometry(0.24, 0.2, 0.75, 14).translate(1.4, 0.38, 0)), dark, seats, at, { range: 90 }));
   if (night) {
     const spot = toTexture(canvas(128, 128, (g) => { const f = g.createRadialGradient(64, 64, 0, 64, 64, 64); f.addColorStop(0, 'rgba(255,196,128,.62)'); f.addColorStop(0.5, 'rgba(255,170,96,.22)'); f.addColorStop(1, 'rgba(255,150,80,0)'); g.fillStyle = f; g.fillRect(0, 0, 128, 128); }));
-    const pool = new THREE.MeshBasicMaterial({ map: spot, color: new THREE.Color(1.5, 1.4, 1.25), fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 });
+    const pool = new THREE.MeshBasicMaterial({ map: spot, color: new THREE.Color(0.55, 0.5, 0.44), fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 });
     const m = instances(new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2).translate(0, -0.12, 3.6), pool, posts, at, { cast: false, receive: false });
     m.children.forEach((c) => { c.renderOrder = -1; }); group.add(m);
   }

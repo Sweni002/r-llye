@@ -6,6 +6,9 @@ import { outline } from '../game/track.js';
 import { POINTS, RACES } from '../game/championship.js';
 import { carName } from './Championship.jsx';
 import { formatTime } from './Hud.jsx';
+import { STAGES, getStage } from '../game/stages/catalog.js';
+import { all as allRecords } from '../game/stages/records.js';
+import { StageBrief, StagePicker } from './Stages.jsx';
 
 // Photos des circuits : captures du jeu lui-même.
 const PHOTOS = import.meta.glob('../assets/*.jpg', { eager: true, import: 'default', query: '?url' });
@@ -18,8 +21,8 @@ function Controls({ humans }) {
     : [['Conduite', ['Z', 'Q', 'S', 'D', '↑', '←', '↓', '→'], ['Espace'], ['E'], ['R']]];
   return (
     <table className="controls">
-      <thead><tr><td /><th>Conduire</th><th>Frein à main</th><th>NOS</th><th>Remise en piste</th></tr></thead>
-      <tbody>{rows.map(([name, ...keys]) => <tr key={name}><th>{name}</th>{keys.map((k, i) => <td key={i}><Keys list={k} /></td>)}</tr>)}</tbody>
+      <thead><tr><td /><th>Conduire</th><th>Frein à main</th><th>NOS</th><th>Remise en piste</th><th>Caméra</th></tr></thead>
+      <tbody>{rows.map(([name, ...keys]) => <tr key={name}><th>{name}</th>{keys.map((k, i) => <td key={i}><Keys list={k} /></td>)}<td><kbd>C</kbd></td></tr>)}</tbody>
     </table>
   );
 }
@@ -46,14 +49,26 @@ function Level({ value, onChange }) {
   );
 }
 
+function Camera({ value, onChange }) {
+  return (
+    <label className="graphics">Caméra
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="exterieure">Extérieure</option>
+        <option value="cockpit">Cockpit</option>
+      </select>
+    </label>
+  );
+}
+
 function Graphics({ value, onChange }) {
   return (
     <label className="graphics">Graphismes
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="auto">Automatique</option>
-        <option value="performance">Performance</option>
-        <option value="equilibre">Équilibré</option>
-        <option value="qualite">Qualité</option>
+        <option value="low">Low</option>
+        <option value="medium">Medium</option>
+        <option value="high">High</option>
+        <option value="ultra">Ultra</option>
       </select>
     </label>
   );
@@ -77,8 +92,8 @@ const Card = ({ m, order }) => (
   </span>
 );
 
-export function Menu({ mapId, humans, format, calendar, saved, loading, quality, garage, level, onLevel, onCar, onQuality, onMap, onHumans, onFormat, onCalendar, onDraw, onStart, onChampionship, onResume }) {
-  const map = CARDS.find((m) => m.id === mapId), series = format === 'series', missing = RACES - calendar.length;
+export function Menu({ region, onRegion, mapId, humans, format, calendar, saved, loading, quality, camera, onCamera, garage, level, onLevel, onCar, onQuality, onMap, onHumans, onFormat, onCalendar, onDraw, onStart, onChampionship, onResume }) {
+  const map = CARDS.find((m) => m.id === mapId) ?? CARDS[0], series = format === 'series', long = format === 'stage', stage = getStage(mapId), records = long ? allRecords() : null, missing = RACES - calendar.length;
   // Championnat : un clic retire le circuit du calendrier ou l'ajoute à la suite.
   const toggle = (id) => onCalendar(calendar.includes(id) ? calendar.filter((c) => c !== id) : [...calendar, id]);
   const km = calendar.reduce((t, id) => t + CARDS.find((m) => m.id === id).km * LAPS, 0);
@@ -87,12 +102,12 @@ export function Menu({ mapId, humans, format, calendar, saved, loading, quality,
       <header>
         <h1>RALLYE</h1>
         <div className="choices">
-          <Choice legend="Type de partie" name="format" value={format} onChange={onFormat} options={[['single', 'Course simple', 'Un circuit au choix'], ['series', 'Championnat', `${RACES} courses, points cumulés`]]} />
+          <Choice legend="Type de partie" name="format" value={format} onChange={(f) => { onFormat(f); if (f === 'single' && stage) onMap(CARDS[0].id); }} options={[['stage', 'Épreuves de Madagascar', `${STAGES.length} épreuves, de 5 à 78 km`], ['single', 'Course simple', 'Un circuit au choix'], ['series', 'Championnat', `${RACES} courses, points cumulés`]]} />
           <Choice legend="Nombre de joueurs" name="mode" value={humans} onChange={onHumans} options={[[1, '1 joueur', 'Contre 3 adversaires'], [2, '2 joueurs', 'Écran partagé + 3 adversaires']]} />
         </div>
       </header>
       <div className="tray">
-        <fieldset className={`maps ${series ? 'series' : ''}`}>
+        {long ? <StagePicker region={region} onRegion={onRegion} mapId={mapId} onMap={onMap} records={records} /> : <fieldset className={`maps ${series ? 'series' : ''}`}>
           <legend>{series ? `Calendrier : ${calendar.length}/${RACES} circuits. Cliquez pour retirer ou ajouter.` : `Choisir le circuit (${CARDS.length})`}</legend>
           {CARDS.map((m) => {
             const order = calendar.indexOf(m.id) + 1;
@@ -105,9 +120,9 @@ export function Menu({ mapId, humans, format, calendar, saved, loading, quality,
               </label>
             );
           })}
-        </fieldset>
+        </fieldset>}
         <div className="brief">
-          {series ? (
+          {long ? <StageBrief s={stage} record={stage && records[stage.id]} /> : series ? (
             <dl>
               <div><dt>Distance totale</dt><dd>{km.toFixed(0)} km</dd></div>
               <div><dt>Points par course</dt><dd>{POINTS.slice(0, humans + 3).join(' · ')}</dd></div>
@@ -125,10 +140,10 @@ export function Menu({ mapId, humans, format, calendar, saved, loading, quality,
             {series && saved && <button onClick={onResume} disabled={loading}>Reprendre : course {saved.history.length + 1}/{RACES}, {saved.humans} joueur{saved.humans > 1 ? 's' : ''}</button>}
             {series
               ? <button className="primary" disabled={loading || missing > 0} onClick={onChampionship}>{missing > 0 ? `Encore ${missing} circuit${missing > 1 ? 's' : ''}` : 'Démarrer le championnat'}</button>
-              : <button className="primary" disabled={loading} onClick={onStart}>{loading ? 'Chargement…' : 'Démarrer la course'}</button>}
+              : <button className="primary" disabled={loading || (long && !stage)} onClick={onStart}>{loading ? 'Chargement…' : 'Démarrer la course'}</button>}
           </div>
         </div>
-        <div className="options"><Cars humans={humans} garage={garage} onCar={onCar} /><Level value={level} onChange={onLevel} /><Graphics value={quality} onChange={onQuality} /></div>
+        <div className="options"><Cars humans={humans} garage={garage} onCar={onCar} /><Level value={level} onChange={onLevel} /><Camera value={camera} onChange={onCamera} /><Graphics value={quality} onChange={onQuality} /></div>
         <div className="foot"><Controls humans={humans} /></div>
         <Credits />
       </div>
@@ -145,7 +160,7 @@ export function Loading({ number, map }) {
   );
 }
 
-export function Pause({ s, championship, onResume, onRestart, onMute, onQuit, onQuality }) {
+export function Pause({ s, championship, onResume, onRestart, onMute, onQuit, onQuality, onCamera }) {
   return (
     <section className="screen veil">
       <div className="panel">
@@ -158,7 +173,7 @@ export function Pause({ s, championship, onResume, onRestart, onMute, onQuit, on
           <button onClick={onQuit}>{championship ? 'Quitter (course à refaire)' : 'Changer de circuit'}</button>
         </div>
         <Controls humans={s.humans} />
-        <Graphics value={s.quality} onChange={onQuality} />
+        <div className="options"><Camera value={s.camera} onChange={onCamera} /><Graphics value={s.quality} onChange={onQuality} /></div>
       </div>
     </section>
   );
@@ -175,7 +190,8 @@ export function Finish({ s, onRestart, onQuit }) {
     <section className="screen veil">
       <div className="panel">
         <h2>{title}</h2>
-        <p>{s.map.name}, {LAPS} tours</p>
+        <p>{s.map.name}, {s.map.stage ? `${s.map.km} km` : `${LAPS} tours`}</p>
+        {s.record && <p className="record">{s.record.beaten ? (s.record.old === null ? 'Premier temps enregistré sur cette épreuve.' : `Nouveau record. L’ancien : ${formatTime(s.record.old)}.`) : `Record à battre : ${formatTime(s.record.old)}.`}</p>}
         <ol className="results">
           {s.results.map((r, i) => (
             <li key={r.id} className={r.id < s.humans ? 'me' : ''}>
@@ -184,12 +200,12 @@ export function Finish({ s, onRestart, onQuit }) {
           ))}
         </ol>
         <table className="stats">
-          <thead><tr><td /><th>Cônes</th><th>Vitesse max</th><th>Dérive</th></tr></thead>
+          <thead><tr><td /><th>{s.map.stage ? 'Vitesse moyenne' : 'Cônes'}</th><th>Vitesse max</th><th>Dérive</th></tr></thead>
           <tbody>
             {s.players.map((p, i) => (
               <tr key={i}>
                 <th>{name(i)}</th>
-                <td className={p.cones >= CONE_GOAL ? 'done' : ''}>{p.cones}/{CONE_GOAL}</td>
+                {s.map.stage ? <td>{Math.round((s.map.km / p.time) * 3600)} km/h</td> : <td className={p.cones >= CONE_GOAL ? 'done' : ''}>{p.cones}/{CONE_GOAL}</td>}
                 <td className={p.topSpeed >= s.map.goalSpeed ? 'done' : ''}>{Math.round(p.topSpeed)} km/h</td>
                 <td>{Math.round(p.driftTotal)} m</td>
               </tr>

@@ -2,6 +2,7 @@ import { CatmullRomCurve3, Vector3 } from 'three';
 import { racingLine } from './ai.js';
 import { placeBuildings } from './city.js';
 import { placeDecor } from './decor.js';
+import { placeCliffs, ridges } from './winter.js';
 
 export function mulberry32(seed) {
   let a = seed;
@@ -27,6 +28,8 @@ const HILLS = {
     const v = Math.sin(x * 0.019 + 0.8) * Math.cos(z * 0.022 + 0.5) + 0.35 * Math.sin(x * 0.051 - z * 0.043);
     return 2 + 26 * smooth(0.02, 0.22, v) + 20 * smooth(0.42, 0.58, v) + 1.5 * Math.sin(x * 0.09) * Math.cos(z * 0.08);
   },
+  // Massif alpin : crêtes fractales ; la partie haute est ajoutée au loin par height().
+  massif: (x, z) => 5 + 34 * ridges(x * 0.0085 + 3.7, z * 0.0085 + 1.9),
   montagnes: (x, z) => {
     const v = Math.abs(Math.sin(x * 0.013 + 0.4) * Math.cos(z * 0.015 + 1)) + 0.4 * Math.abs(Math.sin(x * 0.037 + z * 0.029)) + 0.12 * Math.sin(x * 0.11 - z * 0.09);
     return 6 + 46 * v;
@@ -164,7 +167,9 @@ export function createTrack(map) {
         const dx = x - j.x, dz = z - j.z, along = dx * j.ux + dz * j.uz, across = Math.abs(dx * j.uz - dz * j.ux);
         if (along > -5 && along < j.length + 25 && across < 22) rise *= Math.max(smooth(6.5, 22, across), smooth(j.length - 4, j.length + 25, along));
       }
-      return base(x, z) + hills(x, z) * rise;
+      // Hauts sommets en retrait, pour une vraie profondeur de paysage.
+      const summit = map.hills === 'massif' ? 175 * ridges(x * 0.0031 + 8.3, z * 0.0031 - 4.1) * smooth(70, 330, dist) : 0;
+      return base(x, z) + hills(x, z) * rise + summit;
     },
   };
   track.line = racingLine(track);
@@ -176,10 +181,12 @@ export function createTrack(map) {
   track.junctions = [];
   track.junctions = placeJunctions(track);
   // Couloirs des rues adjacentes, réservés avant de placer le reste ; la barrière est solide.
-  const lanes = track.junctions.flatMap((j) => [
+  track.lamps = [];
+  track.cliffs = map.hills === 'massif' ? placeCliffs(track) : [];
+  const lanes = [...track.cliffs.flatMap((c) => Array.from({ length: Math.ceil((c.to - c.from) / 3) }, (_, k) => { const p = track.at(c.from + k * 3, c.side * (halfWidth + 10.5)); return { kind: 'paroi', x: p.x, z: p.z, r: 6 }; })), ...track.junctions.flatMap((j) => [
     ...Array.from({ length: Math.ceil(j.length / 8) }, (_, k) => ({ kind: 'voie', open: true, x: j.x + j.ux * (4 + k * 8), z: j.z + j.uz * (4 + k * 8), r: 5.2 })),
     ...[-4.4, -2.2, 0, 2.2, 4.4].map((a) => ({ kind: 'barriere', x: j.x + j.ux * 2.4 + j.uz * a, z: j.z + j.uz * 2.4 - j.ux * a, r: 0.75 })),
-  ]);
+  ])];
   track.structures = lanes;
   track.buildings = map.city ? placeBuildings(track) : [];
   if (!map.city) track.structures = [...lanes, ...placeStructures(track)];
@@ -190,6 +197,7 @@ export function createTrack(map) {
   const gallery = track.decor.gallery;
   if (gallery) for (let i = gallery.from; i <= gallery.to; i++) { rail[0][i] = 1; rail[1][i] = 1; }
   track.trees = plantTrees(track);
+  track.notes = paceNotes(track);
   track.cones = placeCones(track);
   track.bottles = placeBottles(track);
   // Une seule bouteille de réparation par circuit, à l'opposé du départ.
@@ -294,6 +302,20 @@ function placeBottles(track) {
     const i = Math.round(track.n * (0.08 + k / 9.7)), lat = [2.6, -2.6, 0.4, -3, 3, -0.6, 2, -2, 1][k], p = track.at(i, lat);
     return { i, x: p.x, z: p.z };
   });
+}
+
+// Notes de copilote : virages du tour, sens et chiffre (1 = épingle, 6 = très rapide) selon le rayon le plus serré.
+function paceNotes(track) {
+  const { n, curvature: k, step } = track, notes = [], turning = (i) => Math.abs(k[(i + n) % n]) > 1 / 150;
+  for (let i = 0; i < n; i++) {
+    if (!turning(i) || (turning(i - 1) && Math.sign(k[(i - 1 + n) % n]) === Math.sign(k[i]))) continue;
+    let j = i, tight = 0;
+    while (j - i < n / 2 && turning(j) && Math.sign(k[j % n]) === Math.sign(k[i])) { tight = Math.max(tight, Math.abs(k[j % n])); j++; }
+    if ((j - i) * step < 9) continue;
+    const r = 1 / tight;
+    notes.push({ i, end: j, dir: k[i] > 0 ? 'L' : 'R', grade: r < 24 ? 1 : r < 33 ? 2 : r < 44 ? 3 : r < 60 ? 4 : r < 88 ? 5 : 6, long: (j - i) * step > 60 });
+  }
+  return notes;
 }
 
 function placeCones(track) {

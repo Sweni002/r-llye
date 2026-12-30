@@ -139,7 +139,7 @@ function galleryMesh(track, { from, to }, looks) {
   const m = new THREE.Mesh(f, concrete); m.castShadow = m.receiveShadow = true; group.add(m);
   const posts = [], lamps = [], put = (l, geo, i, lat) => { track.at(i, lat, p); l.push(geo.rotateY(p.heading).translate(p.x, track.base(p.x, p.z), p.z)); };
   for (let i = from; i <= to; i += 3) { put(posts, B(0.7, H + 0.6, 0.9, 0, H / 2, 0), i, wall); put(posts, B(0.35, 0.5, 0.6, 0, H + 0.05, 0), i, 0); }
-  for (let i = from + 1; i < to; i += 3) put(lamps, B(0.35, 0.12, 1.8, 0, H - 0.05, 0), i, 0);
+  for (let i = from + 1; i < to; i += 3) { put(lamps, B(0.35, 0.12, 1.8, 0, H - 0.05, 0), i, 0); if ((i - from) % 2) track.lamps.push({ x: p.x, y: track.base(p.x, p.z) + H - 0.25, z: p.z, cold: true }); }
   for (const [l, mat] of [[posts, concrete], [lamps, looks.lampe]]) { const q = mergeGeometries(l.map((x) => x.toNonIndexed())); q.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(q.attributes.position.count * 3).fill(1), 3)); const o = new THREE.Mesh(q, mat); o.castShadow = mat === concrete; o.receiveShadow = true; group.add(o); }
   return group;
 }

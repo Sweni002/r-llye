@@ -27,7 +27,7 @@ async function material(name) {
 }
 
 export async function loadAssets(map) {
-  const names = { road: map.pbr.road, ground: map.pbr.ground, rock: 'rock_face_03', bark: 'bark_brown_02', tar: 'asphalt_04' };
+  const names = { road: map.pbr.road, ground: map.pbr.ground, rock: 'rock_face_03', bark: 'bark_brown_02', tar: 'asphalt_04', ...(map.stage && { soil: 'red_dirt_mud_01' }) };
   const [trees, sky, light, ...sets] = await Promise.all([
     loadTrees(),
     image(`hdri/${map.hdri}.webp`, true), hdrs.loadAsync(url(`hdri/${map.hdri}.hdr`)), ...Object.values(names).map(material),
